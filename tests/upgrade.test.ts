@@ -38,7 +38,12 @@ test("historical migrations preserve data, hold live work, convert stored creden
         ('d','g','uncertain@example.org','Sam','Held');
       INSERT INTO "SenderLog" (id,"campaignId",email,status)
         VALUES ('uncertain','sc','uncertain@example.org','IN_FLIGHT');
-      INSERT INTO "BlockedEmail" (id,"workspaceId",email) VALUES ('block','w','blocked@example.org');
+      INSERT INTO "BlockedEmail" (id,"workspaceId",email,reason) VALUES ('block','w','blocked@example.org','Original note');
+      INSERT INTO "Lead" (id,"campaignId",email,status,"updatedAt") VALUES
+        ('unsub','c','OptOut@example.org','UNSUBSCRIBED',now()),
+        ('bounce','c','bounce@example.org','BOUNCED',now()),
+        ('already','c','BLOCKED@example.org','BOUNCED',now()),
+        ('active','c','active@example.org','CONTACTED',now());
       INSERT INTO "EmailLog"(id,"campaignId","emailAccountId",type,"deliveryKey")
         VALUES ('old-reply','c','account','SENT','reply:example');
     `);
@@ -79,6 +84,17 @@ test("historical migrations preserve data, hold live work, convert stored creden
     try {
       const account = await prisma.emailAccount.findUniqueOrThrow({ where: { id: "account" } });
       assert.equal(account.outreachEnabled || account.warmupEnabled, false);
+      assert.deepEqual(
+        await prisma.blockedEmail.findMany({
+          orderBy: { email: "asc" },
+          select: { email: true, reason: true },
+        }),
+        [
+          { email: "blocked@example.org", reason: "Original note" },
+          { email: "bounce@example.org", reason: "BOUNCED" },
+          { email: "optout@example.org", reason: "UNSUBSCRIBED" },
+        ],
+      );
       assert.equal((await prisma.emailLog.findFirstOrThrow()).type, "MANUAL_SENT");
       const { recoverSenderDraft } = await import("../src/actions/legacy");
       await assert.rejects(recoverSenderDraft("bogus", "g"), /unavailable/);

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import Papa from "papaparse";
 import { compare, metrics, ranges, type Counts, type Point } from "@/lib/period";
+import { outcomeLabels, type OutcomeCounts } from "@/lib/outcomes";
 import type { Report } from "@/lib/report";
 import { CampaignIcon } from "./CampaignIcon";
 import { CampaignStatus } from "./CampaignControls";
@@ -169,6 +170,63 @@ function download(report: Report) {
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function ReplyOutcomes({ report }: { report: Report }) {
+  const counts = report.outcomes;
+  if (!counts) return null;
+  const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  const entries = Object.keys(outcomeLabels) as (keyof OutcomeCounts)[];
+  const params = new URLSearchParams({ replies: String(report.days) });
+  if (report.filter) params.set("campaign", report.filter);
+  return (
+    <section className={"panel " + styles.outcomes} aria-label="Reply outcomes">
+      <header>
+        <h2>Reply outcomes</h2>
+        {total > 0 && (
+          <Link className={styles.textLink} href={"/unibox?" + params}>
+            {number(total)} {total === 1 ? "conversation" : "conversations"} <ArrowRight size={14} />
+          </Link>
+        )}
+      </header>
+      <p className="muted">
+        {total
+          ? "Current labels for conversations that received a reply in this period. Each conversation counts once."
+          : "When someone replies, set an outcome in Unibox to track it here."}
+      </p>
+      {total > 0 && (
+        <>
+          <div className={styles.outcomeBar} aria-hidden="true">
+            {entries.map((key) => (
+              <i key={key} data-outcome={key} style={{ flex: counts[key] }} />
+            ))}
+          </div>
+          <div className={styles.labels}>
+            {entries.map((key) => {
+              const value = counts[key];
+              const content = (
+                <>
+                  <span>
+                    <i data-outcome={key} />
+                    {outcomeLabels[key]}
+                  </span>
+                  <strong>{number(value)}</strong>
+                </>
+              );
+              return value ? (
+                <Link key={key} href={"/unibox?" + params + "&outcome=" + key} prefetch={false}>
+                  {content}
+                  <ChevronRight size={15} />
+                </Link>
+              ) : (
+                <div key={key}>{content}</div>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </section>
+  );
 }
 
 function CampaignReport({ report, analytics }: { report: Report; analytics: boolean }) {
@@ -347,6 +405,7 @@ export function Dashboard({
             <EmailVolumeChart data={report.points} monthly={!days} analytics={analytics} />
             {today && <Capacity stats={today} feed={report.activity} />}
           </div>
+          {analytics && <ReplyOutcomes report={report} />}
           <CampaignReport report={report} analytics={analytics} />
           <button
             className="muted inline-flex gap-1.5 items-center text-xs hover:text-white"
@@ -371,6 +430,13 @@ export function Dashboard({
               rates count each reached lead once per period. Percentage point changes are marked “pp”. Small
               charts show up to 14 recent intervals.
             </p>
+            {analytics && (
+              <p>
+                Reply outcomes use the current label on every remaining conversation that received a reply in
+                the period, even if its first message was sent earlier. Automated notices are excluded.
+                Changing a label will also update past reports.
+              </p>
+            )}
             <p>
               Recent activity always shows the latest events. Warmup checks and outbound replies are excluded
               from the performance report.

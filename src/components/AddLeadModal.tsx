@@ -5,7 +5,13 @@ import { Download, FileUp, LoaderCircle } from "lucide-react";
 import { importLeads } from "@/actions/leads";
 import { addBulkToBlocklist } from "@/actions/blocklist";
 import { Modal } from "@/components/Modal";
-import { downloadLeadTemplate, parseLeadCsv, validEmail } from "@/components/lead-csv";
+import {
+  blocklistBatches,
+  downloadLeadTemplate,
+  parseLeadCsv,
+  validEmail,
+  type LeadEntry,
+} from "@/components/lead-csv";
 
 interface Props {
   blocklist: boolean;
@@ -20,6 +26,7 @@ export function AddLeadModal({ blocklist, bulk, drafts, campaignId, onClose, onS
   const [preview, setPreview] = useState<ReturnType<typeof parseLeadCsv>>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [progress, setProgress] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const title = bulk
     ? blocklist
@@ -35,13 +42,13 @@ export function AddLeadModal({ blocklist, bulk, drafts, campaignId, onClose, onS
     setError("");
     if (!input) return;
     try {
-      const result = parseLeadCsv(await input.text());
+      const result = parseLeadCsv(await input.text(), blocklist);
       if (input !== file.current?.files?.[0]) return;
       if (!result.entries.length) {
         setError("No valid addresses found. Include an email column or put the address first.");
         return;
       }
-      if (new Blob([JSON.stringify(result.entries)]).size > 900_000) {
+      if (!blocklist && new Blob([JSON.stringify(result.entries)]).size > 900_000) {
         setError("The rows exceed the request size limit. Split the file into smaller batches.");
         return;
       }
@@ -50,6 +57,23 @@ export function AddLeadModal({ blocklist, bulk, drafts, campaignId, onClose, onS
       if (input === file.current?.files?.[0])
         setError(err instanceof Error ? err.message : "Unable to read this CSV.");
     }
+  }
+
+  async function saveBlocks(entries: LeadEntry[], reason: string) {
+    let batches: LeadEntry[][];
+    try {
+      batches = blocklistBatches(entries);
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : "Check your file and try again." };
+    }
+    let added = 0;
+    for (const [index, batch] of batches.entries()) {
+      if (batches.length > 1) setProgress("Saving batch " + (index + 1) + " of " + batches.length);
+      const result = await addBulkToBlocklist(batch, reason);
+      if (result.added === undefined) throw new Error("Could not save batch");
+      added += result.added;
+    }
+    return { added, skipped: entries.length - added };
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -74,10 +98,14 @@ export function AddLeadModal({ blocklist, bulk, drafts, campaignId, onClose, onS
     setError("");
     try {
       const result = blocklist
-        ? await addBulkToBlocklist(entries, field("reason"))
+        ? await saveBlocks(entries, field("reason"))
         : await importLeads(entries, field("campaignId"));
-      if (!("added" in result) || result.added === undefined) {
+      if ("error" in result) {
         setError(result.error || "No entries added.");
+        return;
+      }
+      if (!result.added && blocklist) {
+        setError("All valid addresses are already on the blocklist.");
         return;
       }
       const skipped = result.skipped + (preview ? preview.invalid + preview.duplicates : 0);
@@ -86,8 +114,13 @@ export function AddLeadModal({ blocklist, bulk, drafts, campaignId, onClose, onS
         `Added ${result.added} ${result.added === 1 ? "address" : "addresses"} to ${destination}.${skipped ? " Skipped " + skipped + " invalid, duplicate or excluded rows." : ""}`,
       );
     } catch {
-      setError("Could not save the addresses. Please try again.");
+      setError(
+        blocklist && bulk
+          ? "Import stopped. Saved batches remain blocked. Retry the same CSV to continue without duplicating them."
+          : "Could not save the addresses. Please try again.",
+      );
     } finally {
+      setProgress("");
       setSaving(false);
     }
   }
@@ -104,7 +137,8 @@ export function AddLeadModal({ blocklist, bulk, drafts, campaignId, onClose, onS
           {bulk ? (
             <>
               <p className="muted leading-relaxed">
-                Include an email column. Names{!blocklist && " and company"} are optional.
+                Include an email column. Names{blocklist ? " and a reason column" : " and company"} are
+                optional.
                 {!blocklist && (
                   <>
                     {" "}
@@ -187,8 +221,13 @@ export function AddLeadModal({ blocklist, bulk, drafts, campaignId, onClose, onS
           )}
           {blocklist ? (
             <label className="block">
-              Reason <span className="muted">(optional)</span>
-              <input name="reason" placeholder="e.g. Requested removal" className="field mt-1.5 w-full" />
+              {bulk ? "Reason for rows without one" : "Reason"} <span className="muted">(optional)</span>
+              <input
+                name="reason"
+                maxLength={512}
+                placeholder="e.g. Requested removal"
+                className="field mt-1.5 w-full"
+              />
             </label>
           ) : (
             <div>
@@ -221,6 +260,11 @@ export function AddLeadModal({ blocklist, bulk, drafts, campaignId, onClose, onS
           {error && (
             <p role="alert" className="text-rose-300">
               {error}
+            </p>
+          )}
+          {progress && (
+            <p className="muted text-sm" role="status">
+              {progress}
             </p>
           )}
           <div className="flex justify-end gap-2 pt-2">

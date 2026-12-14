@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   deleteEmailLog,
@@ -69,30 +70,65 @@ function formatTime(iso: string, timeZone: string, full = false) {
 
 export function Unibox({
   initial,
+  initialFilters,
   linked,
   options,
   templates,
 }: {
   initial: InboxPage;
+  initialFilters: InboxFilters;
   linked?: Thread;
   options: FilterOptions;
   templates: Templates;
 }) {
   const router = useRouter();
   const params = useSearchParams();
-  const id = params.get("lead") || params.get("leadId");
+  const selectedId = params.get("lead") || params.get("leadId");
+  // Native history updates reach useSearchParams on a later render. Hold the
+  // active editor locally if a filtered list changes before the URL catches up.
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const id = selectedId || pendingId;
+  useEffect(() => {
+    if (selectedId) setPendingId(null);
+  }, [selectedId]);
   const dueTab = params.get("view") === "due";
   const [page, setPage] = useState(initial);
   const [pinned, setPinned] = useState(linked);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>(dueTab ? "Due" : "All");
-  const [filters, setFilters] = useState<InboxFilters>({});
+  const [filters, setFilters] = useState(initialFilters);
+  const filterLabel = [
+    filters.outcome === "UNLABELED" ? "Unlabeled" : outcomeName(filters.outcome || null),
+    filters.replies === "0"
+      ? "All time · replies"
+      : filters.replies
+        ? "Last " + filters.replies + " days"
+        : "",
+    options.campaigns.find((c) => c.id === filters.campaign)?.name,
+    options.mailboxes.find((a) => a.id === filters.mailbox)?.email,
+    filters.scheduled && "With reminder",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  function applyFilters(next: InboxFilters) {
+    const url = new URL(window.location.href);
+    for (const key of ["campaign", "mailbox", "outcome", "replies", "scheduled"] as const) {
+      const value = next[key];
+      if (value) url.searchParams.set(key, value === true ? "1" : value);
+      else url.searchParams.delete(key);
+    }
+    url.searchParams.delete("lead");
+    url.searchParams.delete("leadId");
+    window.history.replaceState(null, "", url);
+    setFilters(next);
+  }
   const [timeZone, setTimeZone] = useState("UTC");
   const [syncing, startSync] = useTransition();
   const [failure, setFailure] = useState("");
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const generation = useRef(0);
+  const firstView = useRef({ initial, filter, filters });
   const { demo, unreadCount: unread, due } = useWorkspace();
   const matches = page.threads;
   const selected = id
@@ -106,10 +142,15 @@ export function Unibox({
   }, [dueTab]);
   useEffect(() => {
     // Keep the first server-rendered page, then debounce later searches.
-    if (generation.current === 0 && filter === "All" && !query && !Object.keys(filters).length) {
-      generation.current++;
+    const first = firstView.current;
+    if (
+      generation.current === 0 &&
+      first.initial === initial &&
+      first.filter === filter &&
+      first.filters === filters &&
+      !query
+    )
       return;
-    }
     let current = true;
     const seq = ++generation.current;
     setLoading(true);
@@ -152,6 +193,19 @@ export function Unibox({
   }
 
   function patch(threadId: string, data: Partial<Thread>) {
+    const changesList =
+      ("outcome" in data && filters.outcome) ||
+      ("remindAt" in data && (filters.scheduled || filter === "Due")) ||
+      ("status" in data && filter === "Resolved");
+    if (changesList && selected?.id === threadId) {
+      // Keep the editor mounted even if the thread moves out of the result set.
+      setPinned({ ...selected, ...data });
+      if (!id) {
+        setPendingId(threadId);
+        setSelection(threadId);
+      }
+      setFilters({ ...filters });
+    }
     setPage((old) => ({
       ...old,
       threads: old.threads.map((t) => (t.id === threadId ? { ...t, ...data } : t)),
@@ -232,15 +286,20 @@ export function Unibox({
                 }}
               />
             </label>
-            <FilterButton
-              options={options}
-              filters={filters}
-              apply={(next) => {
-                setFilters(next);
-                setSelection();
-              }}
-            />
+            <FilterButton options={options} filters={filters} apply={applyFilters} />
           </div>
+          {filterLabel && (
+            <button
+              className="mt-3 flex max-w-full items-center gap-2 py-1 text-xs text-violet-300"
+              type="button"
+              onClick={() => applyFilters({})}
+              title={filterLabel + " · Clear inbox filters"}
+              aria-label={filterLabel + " · Clear inbox filters"}
+            >
+              <span className="truncate">{filterLabel}</span>
+              <X size={14} className="shrink-0" />
+            </button>
+          )}
           <div className="mt-2 flex justify-between gap-1 text-xs sm:text-[13px] font-medium">
             {(["All", "Unread", "Due", "Resolved"] as const).map((f) => (
               <button
@@ -262,10 +321,10 @@ export function Unibox({
                 }}
               >
                 {f}
-                {f === "Due" && due > 0 && (
+                {!query && !filterLabel && f === "Due" && due > 0 && (
                   <span className="text-amber-300 text-[11px]">{due > 99 ? "99+" : due}</span>
                 )}
-                {f === "Unread" && unread > 0 && (
+                {!query && !filterLabel && f === "Unread" && unread > 0 && (
                   <span className="rounded-md bg-violet-400/15 px-1.5 text-[11px] leading-[18px] text-violet-300">
                     {unread > 99 ? "99+" : unread}
                   </span>
@@ -337,15 +396,17 @@ export function Unibox({
           )}
           {matches.length === 0 && (
             <p className="muted p-8 text-center text-sm">
-              {query
-                ? "No matches. Try another name or subject."
-                : filter === "Due"
-                  ? "No reminders due."
-                  : filter === "Unread"
-                    ? "You’re all caught up."
-                    : filter === "Resolved"
-                      ? "No resolved conversations."
-                      : "Replies from your leads will appear here."}
+              {filterLabel
+                ? "No matches. Change or clear the filters."
+                : query
+                  ? "No matches. Try another name or subject."
+                  : filter === "Due"
+                    ? "No reminders due."
+                    : filter === "Unread"
+                      ? "You’re all caught up."
+                      : filter === "Resolved"
+                        ? "No resolved conversations."
+                        : "Replies from your leads will appear here."}
             </p>
           )}
         </div>

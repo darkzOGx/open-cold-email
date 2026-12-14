@@ -19,6 +19,7 @@ await demoBrowser(async ({ page, visit }) => {
       "/leads/discovery",
       "/leads/blocked",
       "/unibox",
+      "/unibox?campaign=founders&outcome=MEETING&replies=7",
       "/analytics",
       "/settings",
       "/settings/replies",

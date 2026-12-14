@@ -25,3 +25,11 @@ export function leadWhere(workspaceId: string, q = "", campaign = "", status = "
     OR: q.trim() ? [...fields, { companyName: term }, { campaign: { name: term } }] : undefined,
   };
 }
+
+export function blocklistWhere(workspaceId: string, search = ""): Prisma.BlockedEmailWhereInput {
+  const { term, fields } = contactSearch(search);
+  return {
+    workspaceId,
+    OR: search.trim() ? [...fields, { reason: term }] : undefined,
+  };
+}

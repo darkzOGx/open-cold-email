@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { emptyCounts, reportPeriod, timeline, type Counts } from "./period";
+import { countReplyOutcomes } from "./metrics";
 import { getActivityLogs } from "@/actions/activity";
 
 type Bucket = Counts & { current: boolean; date: string | null; campaign: string | null; kind: number };
@@ -18,7 +19,7 @@ export async function getReport(params: ReportParams, analytics = false) {
 
   // Each grouping has its own distinct set of contacted lead IDs. Never sum
   // daily unique counts into a period total or divide repeat opens by sends.
-  const [rows, activity] = await Promise.all([
+  const [rows, activity, outcomes] = await Promise.all([
     prisma.$queryRaw<Bucket[]>`
       WITH events AS (
         SELECT "sentAt" >= ${start} AS present, TO_CHAR("sentAt",${timeFormat}) AS day,
@@ -45,6 +46,7 @@ export async function getReport(params: ReportParams, analytics = false) {
       FROM per_lead WHERE present OR kind=3
       GROUP BY present,kind,day,cid ORDER BY day`,
     analytics ? [] : getActivityLogs(),
+    analytics ? countReplyOutcomes(start, end, filter) : null,
   ]);
   const periods = rows.filter((r) => r.kind === 3);
   const points = rows.flatMap((row) => (row.kind === 1 && row.date ? [{ ...row, date: row.date }] : []));
@@ -61,6 +63,7 @@ export async function getReport(params: ReportParams, analytics = false) {
     campaigns,
     campaignRows,
     activity,
+    outcomes,
     points: timeline(points, first, end, !days),
     current: periods.find((p) => p.current) ?? emptyCounts,
     prior: periods.find((p) => !p.current) ?? emptyCounts,

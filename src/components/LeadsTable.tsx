@@ -62,7 +62,7 @@ export function LeadsTable({
       else await deleteLead(target.id);
       if (!blocked) window.dispatchEvent(new Event("oce:inbox"));
       setTarget(null);
-      onUpdated((blocked ? "Unblocked " : "Deleted lead ") + target.email + ".");
+      onUpdated((blocked ? "Removed blocklist entry for " : "Deleted lead ") + target.email + ".");
     } catch {
       setError(true);
     } finally {
@@ -208,8 +208,9 @@ export function LeadsTable({
           <p className="muted break-words text-sm leading-6">
             {blocked ? (
               <>
-                Campaigns can contact <strong className="text-white">{target.email}</strong> again if
-                eligible.
+                Remove the block for <strong className="text-white">{target.email}</strong> only with renewed
+                permission. Unsubscribed or bounced lead records still prevent delivery. Otherwise, pending
+                messages could go out.
               </>
             ) : (
               <>

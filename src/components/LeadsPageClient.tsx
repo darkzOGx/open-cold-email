@@ -74,12 +74,16 @@ export function LeadsPageClient({ results, campaigns = [] }: { results: Results;
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 max-[350px]:[&>.btn]:!px-2">
-          {!blocklist && total > 0 && (
+          {total > 0 && (
             <a
               className="btn"
-              href={"/leads/export?" + exportParams}
+              href={
+                blocklist
+                  ? "/leads/blocked/export?" + new URLSearchParams({ q: query })
+                  : "/leads/export?" + exportParams
+              }
               download
-              title="Export all matching leads"
+              title={blocklist ? "Export all matching blocked addresses" : "Export all matching leads"}
             >
               <Download size={16} />{" "}
               <span>

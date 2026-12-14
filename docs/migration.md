@@ -31,6 +31,18 @@ The first four [migrations](../prisma/migrations) match the original web applica
 - Where legacy Sender data exists, open **Settings → Recover a darkzBOX Sender draft**. A selection creates one draft. Reusing the same selection opens that draft while it exists. `{{company}}` maps to `{{companyName}}`. Prior Sender attempts marked sent, failed or in flight are excluded, as are invalid or suppressed addresses.
 - The live worker owns new work only. Do not attach an old worker or Redis job queue to the new project.
 
+## Transfer a blocklist
+
+A database restore preserves the workspace blocklist. The upgrade also adds missing entries for old leads marked unsubscribed or bounced. It keeps existing notes and leaves other leads alone.
+
+For a CSV move between installations, pause delivery first.
+
+1. Open **Leads → Blocklist** on the source. Clear search to include every address. **Export CSV** includes all matching pages, names, reasons and the time each entry was added.
+2. In the destination, open **Leads → Blocklist → Import CSV**. Choose the exported file and inspect the valid, invalid and duplicate counts. The optional reason applies to rows without one. Existing entries keep their original reason. New entries use the time you import them.
+3. Check the destination count and a sample of reasons before importing any campaign contacts. If a large import stops midway, run it again with the same file. Completed batches stay blocked.
+
+Other tools can supply an `email` column with optional `firstName`, `lastName` and `reason` columns. The Open Cold Email exporter prefixes addresses starting with `+`, `-` or `=` with `mailto:` so spreadsheet software reads them as text. The importer understands that prefix. Protect the CSV as you would a database backup.
+
 ## darkzwarmer SQLite
 
 The importer reads the original [darkzwarmer](https://github.com/darkzOGx/darkzwarmer/tree/61cf935f74e4199f301021ea8b62a129fccd3ec6) tables `inboxes`, `warmup_state`, `send_log` and `reply_log`. Make a consistent SQLite snapshot. Copying only a live database file can omit changes in its write-ahead log.

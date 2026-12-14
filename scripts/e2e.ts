@@ -103,6 +103,7 @@ async function main() {
       "/mailboxes/history",
       "/campaigns/check/review",
       "/leads/export",
+      "/leads/blocked/export",
       "/settings/replies",
     ]) {
       const response = await fetch(origin + path, { redirect: "manual" });
@@ -373,6 +374,8 @@ async function main() {
         "UNSUBSCRIBED",
       );
       assert.equal(await db.blockedEmail.count(), 1);
+      const blocks = await page.evaluate(async () => (await fetch("/leads/blocked/export")).text());
+      assert.match(blocks, /reader@example\.org,,,UNSUBSCRIBED,/);
 
       // Real independent Postgres sessions. Aliases share one daily pool even under contention.
       const alias = await db.emailAccount.create({

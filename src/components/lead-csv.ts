@@ -5,6 +5,7 @@ export type LeadEntry = {
   firstName?: string;
   lastName?: string;
   companyName?: string;
+  reason?: string;
   variables?: Record<string, string>;
 };
 
@@ -43,24 +44,31 @@ export function validEmail(email: string) {
 }
 
 /** Accept either the documented column order or an email header in any position. */
-export function parseLeadCsv(text: string) {
+export function parseLeadCsv(text: string, blocklist = false) {
   const { data, errors } = Papa.parse<string[]>(text, { delimiter: ",", skipEmptyLines: "greedy" });
   if (errors.length) throw new Error("Check for missing or misplaced quotes in the CSV.");
   if (!data.length) throw new Error("Choose a CSV with at least one email address.");
 
   const headers = data[0].map((cell) => cell.toLowerCase().replace(/[\s_-]/g, ""));
   const emailColumn = headers.findIndex((name) => name === "email" || name === "emailaddress");
-  const hasHeader = emailColumn !== -1 && !validEmail(data[0][0].trim());
+  const address = (value?: string) =>
+    value
+      ?.trim()
+      .replace(/^mailto:/i, "")
+      .toLowerCase() ?? "";
+  const hasHeader = emailColumn !== -1 && !validEmail(address(data[0][0]));
+  const reason = blocklist && hasHeader ? headers.indexOf("reason") : -1;
   const first = hasHeader ? headers.indexOf("firstname") : 1;
   const last = hasHeader ? headers.indexOf("lastname") : 2;
   const company = hasHeader ? headers.findIndex((name) => name === "company" || name === "companyname") : 3;
   // Only opt-in columns are retained. A customer export can contain private notes.
-  const custom = hasHeader
-    ? data[0].flatMap((value, index) => {
-        const raw = value.trim();
-        return raw.startsWith("var:") ? [{ index, name: raw.slice(4) }] : [];
-      })
-    : [];
+  const custom =
+    hasHeader && !blocklist
+      ? data[0].flatMap((value, index) => {
+          const raw = value.trim();
+          return raw.startsWith("var:") ? [{ index, name: raw.slice(4) }] : [];
+        })
+      : [];
   if (custom.some((f) => !customKey(f.name)) || new Set(custom.map((f) => f.name)).size !== custom.length)
     throw new Error(
       "Give each custom field a unique name such as var:city. Start with a letter and avoid standard columns.",
@@ -73,7 +81,7 @@ export function parseLeadCsv(text: string) {
   let invalid = 0;
   let duplicates = 0;
   for (const row of data) {
-    const email = row[hasHeader ? emailColumn : 0]?.trim().toLowerCase() ?? "";
+    const email = address(row[hasHeader ? emailColumn : 0]);
     if (!validEmail(email)) {
       invalid++;
       continue;
@@ -87,13 +95,37 @@ export function parseLeadCsv(text: string) {
       email,
       firstName: row[first]?.trim() || undefined,
       lastName: row[last]?.trim() || undefined,
-      companyName: row[company]?.trim() || undefined,
+      companyName: blocklist ? undefined : row[company]?.trim() || undefined,
+      ...(reason >= 0 && row[reason]?.trim() ? { reason: row[reason].trim() } : {}),
       ...(custom.length
         ? { variables: Object.fromEntries(custom.map((f) => [f.name, row[f.index]?.trim() || ""])) }
         : {}),
     });
   }
   return { entries, invalid, duplicates };
+}
+
+// Server actions have a request-size limit. Measure serialized bytes before
+// submitting anything so a single oversized row cannot cause a partial import.
+export function blocklistBatches(entries: LeadEntry[]) {
+  const max = 850_000;
+  const encoder = new TextEncoder();
+  const batches: LeadEntry[][] = [];
+  let batch: LeadEntry[] = [];
+  let bytes = 2;
+  for (const entry of entries) {
+    const size = encoder.encode(JSON.stringify(entry)).length + 1;
+    if (size + 2 > max) throw new Error("A blocklist row is too large. Shorten its name or reason.");
+    if (bytes + size > max || batch.length === 2000) {
+      batches.push(batch);
+      batch = [];
+      bytes = 2;
+    }
+    batch.push(entry);
+    bytes += size;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
 }
 
 export function downloadCsv(filename: string, rows: Record<string, string | null>[]) {
@@ -109,6 +141,8 @@ export function downloadCsv(filename: string, rows: Record<string, string | null
 export function downloadLeadTemplate(blocklist = false) {
   const example = { email: "avery@example.com", firstName: "Avery", lastName: "Miller" };
   downloadCsv(blocklist ? "blocklist-template.csv" : "leads-template.csv", [
-    blocklist ? example : { ...example, company: "Example", "var:city": "Detroit" },
+    blocklist
+      ? { ...example, reason: "Requested removal" }
+      : { ...example, company: "Example", "var:city": "Detroit" },
   ]);
 }

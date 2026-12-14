@@ -5,6 +5,8 @@ import { demo } from "@/lib/demo";
 import { prisma } from "@/lib/prisma";
 import { excludedEmails, suppressionReason } from "@/lib/suppression";
 import { generateAIResponse } from "@/lib/reply-guy";
+import { leadsWithReplies } from "@/lib/metrics";
+import { reportPeriod } from "@/lib/period";
 import { outcomes, type InboxFilters } from "@/lib/outcomes";
 
 type Row = {
@@ -46,7 +48,12 @@ export async function getInboxPage(params: InboxFilters = {}) {
   if (params.scheduled) conditions.push(Prisma.sql`l."remindAt" IS NOT NULL`);
   if (params.campaign) conditions.push(Prisma.sql`c.id=${params.campaign}`);
   if (params.mailbox) conditions.push(Prisma.sql`a.id=${params.mailbox}`);
-  if (params.outcome) conditions.push(Prisma.sql`l.outcome=${params.outcome}`);
+  if (params.outcome === "UNLABELED") conditions.push(Prisma.sql`l.outcome IS NULL`);
+  else if (params.outcome) conditions.push(Prisma.sql`l.outcome=${params.outcome}`);
+  if (params.replies) {
+    const { start, end } = reportPeriod(params.replies);
+    conditions.push(leadsWithReplies(start, end));
+  }
   const search = params.search?.trim().toLowerCase().slice(0, 150);
   if (search) {
     conditions.push(Prisma.sql`(

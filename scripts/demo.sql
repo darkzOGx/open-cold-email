@@ -51,6 +51,9 @@ SELECT 'pending-'||i, (ARRAY['founders','partners','launch','community'])[1+i%4]
 -- A recipient who opted out after being added. Their next step stays blocked.
 INSERT INTO "BlockedEmail" (id,"workspaceId",email,reason)
   VALUES ('opt-out','studio','guest100@example.org','UNSUBSCRIBED');
+INSERT INTO "BlockedEmail" (id,"workspaceId",email,reason,"createdAt")
+  SELECT 'bounce-'||id, 'studio', email, 'BOUNCED', "createdAt"
+  FROM "Lead" WHERE status='BOUNCED';
 INSERT INTO "EmailLog" (id,"leadId","campaignId","emailAccountId",type,"sentAt",subject,"bodySnippet","variantId")
 SELECT s.id||kind,s.id,campaign,account,kind,ts+offset_mins*interval '1 minute',
  CASE WHEN kind='REPLIED' THEN 'Re: ' ELSE '' END || replace(step.subject,'{{companyName}}',company),
@@ -84,8 +87,22 @@ WITH ranked AS (
 )
 UPDATE "Lead" l SET
   "remindAt" = CASE WHEN r.n IN (2,5) THEN now() - interval '12 minutes' WHEN r.n=4 THEN now() + interval '1 day' END,
-  outcome = CASE WHEN r.n%5=2 THEN 'INTERESTED' WHEN r.n%5=4 THEN 'MEETING' WHEN r.n%5=0 THEN 'FOLLOW_UP' END
+  outcome = CASE
+    WHEN r.n=1 THEN NULL
+    WHEN r.n=2 THEN 'INTERESTED'
+    WHEN r.n=4 THEN 'MEETING'
+    WHEN r.n=5 THEN 'FOLLOW_UP'
+    WHEN (r.n*17)%37 < 8 THEN 'INTERESTED'
+    WHEN (r.n*17)%37 < 11 THEN 'MEETING'
+    WHEN (r.n*17)%37 < 16 THEN 'FOLLOW_UP'
+    WHEN (r.n*17)%37 < 30 THEN 'NOT_INTERESTED'
+  END
 FROM ranked r WHERE l.id=r."leadId";
+UPDATE "EmailLog" e SET "bodySnippet" = CASE l.outcome
+  WHEN 'NOT_INTERESTED' THEN 'Thanks for the invitation. We’re going to pass on this one.'
+  WHEN 'MEETING' THEN 'I’ve booked a spot for Thursday. Thanks for saving me a seat.'
+  WHEN 'FOLLOW_UP' THEN 'Can you check back with me on Friday? I’ll know our schedule by then.'
+END FROM "Lead" l WHERE e.type='REPLIED' AND e."leadId"=l.id AND l.outcome IN ('NOT_INTERESTED','MEETING','FOLLOW_UP');
 UPDATE "Lead" l SET "nextScheduledAt"=s.ts+interval '4 days'
   FROM samples s WHERE l.id=s.id AND l."currentStep"=1 AND l.status='CONTACTED';
 DROP TABLE samples;

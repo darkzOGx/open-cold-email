@@ -92,7 +92,7 @@ await demoBrowser(async ({ page, visit, click, text }) => {
       !document.querySelector("dialog[open]") &&
       document.querySelector(".triage .labeled[title='Set reminder']"),
   );
-  await click('button[aria-label="Filter conversations"]');
+  await click('button[aria-label^="Filter conversations"]');
   await page.select("select[name='outcome']", "INTERESTED");
   await click('dialog form button[type="submit"]');
   await page.waitForFunction(
@@ -103,6 +103,82 @@ await demoBrowser(async ({ page, visit, click, text }) => {
   await page.type('input[aria-label="Search conversations"]', "no-match-48928");
   await page.waitForFunction(() => document.body.innerText.includes("No matches."));
   console.log("Passed offline AI draft, outcome, reminder and inbox search.");
+  await visit("/analytics?campaign=founders&range=7");
+  const meeting = 'section[aria-label="Reply outcomes"] a[href*="outcome=MEETING"]';
+  const expected = await text(meeting + " strong");
+  assert.ok(Number(expected.replaceAll(",", "")) > 0);
+  await click(meeting);
+  await page.waitForFunction(
+    (count) => document.querySelector("main h1 span")?.innerText === count,
+    {},
+    expected,
+  );
+  assert.equal(new URL(page.url()).searchParams.get("campaign"), "founders");
+  assert.equal(new URL(page.url()).searchParams.get("replies"), "7");
+  await page.waitForSelector('select[aria-label="Conversation outcome"]');
+  const amount = Number(expected.replaceAll(",", ""));
+  const selector = 'select[aria-label="Conversation outcome"]';
+  assert.equal(await page.$eval(selector, (e) => e.value), "MEETING");
+  const original = await page.waitForSelector("[contenteditable=true]");
+  await original.click();
+  await page.keyboard.type("Follow up Friday");
+  await page.select(selector, "INTERESTED");
+  await page.waitForFunction(
+    () => !document.querySelector('select[aria-label="Conversation outcome"]')?.disabled,
+    {},
+  );
+  await page.waitForFunction(
+    (n) => document.querySelector("main h1 span")?.innerText === (n - 1).toLocaleString("en-US"),
+    {},
+    amount,
+  );
+  assert.equal(await page.$eval(selector, (e) => e.value), "INTERESTED");
+  await page.waitForNetworkIdle();
+  assert.ok(
+    await page.evaluate((el) => el === document.querySelector("[contenteditable=true]"), original),
+    "The active reply editor should never switch recipients",
+  );
+  assert.match(await text("[contenteditable=true]"), /Follow up Friday/);
+  console.log("Active filter reduced after reclassifying. Selected thread stayed open.");
+  await click('button[aria-label^="Filter conversations"]');
+  assert.equal(await page.$eval('dialog [name="outcome"]', (e) => e.value), "MEETING");
+  await page.select('dialog [name="outcome"]', "UNLABELED");
+  await click('dialog form button[type="submit"]');
+  await page.waitForFunction(() => location.search.includes("UNLABELED"));
+  await page.reload({ waitUntil: "networkidle2" });
+  assert.match(await text('[aria-label$="Clear inbox filters"]'), /Unlabeled/);
+  await click('[aria-label$="Clear inbox filters"]');
+  await page.waitForFunction(() => location.search === "");
+  console.log("Passed campaign and period drill-down to the exact reply outcome, filter changes and reset.");
+  await visit("/leads/blocked");
+  await page.evaluate(() =>
+    Array.from(document.querySelectorAll("main button"))
+      .find((b) => b.innerText.includes("Import"))
+      ?.click(),
+  );
+  await page.waitForSelector('dialog[open] input[type="file"]');
+  await page.$eval('dialog[open] input[type="file"]', (input) => {
+    const batch = new DataTransfer();
+    batch.items.add(
+      new File(
+        ['email,reason\n+hold@example.org,"Opted out, transferred"\n+hold@example.org,duplicate'],
+        "blocks.csv",
+        { type: "text/csv" },
+      ),
+    );
+    input.files = batch.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await page.waitForFunction(() => document.querySelector("dialog[open]")?.innerText.includes("1 valid"));
+  await click('dialog[open] form button[type="submit"]');
+  await page.waitForFunction(
+    () => !document.querySelector("dialog[open]") && document.body.innerText.includes("+hold@example.org"),
+  );
+  await visit("/leads/blocked?q=transferred");
+  const blocks = await page.$eval("main a[download]", async (link) => (await fetch(link.href)).text());
+  assert.match(blocks, /mailto:\+hold@example.org,,,"Opted out, transferred"/);
+  assert.equal(blocks.trim().split("\n").length, 2);
+  console.log("Passed CSV blocklist import, duplicate exclusion and filtered export.");
   await visit("/leads/discovery");
   await page.type('input[name="keywords"]', "photography");
   await click('form button[type="submit"]');
@@ -125,6 +201,7 @@ await demoBrowser(async ({ page, visit, click, text }) => {
       "/leads/discovery",
       "/leads/blocked",
       "/unibox",
+      "/unibox?campaign=founders&outcome=MEETING&replies=7",
       "/analytics",
       "/settings",
       "/settings/replies",

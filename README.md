@@ -29,6 +29,7 @@ Open [127.0.0.1:3000](http://127.0.0.1:3000). The demo starts a temporary Postgr
 2. Open **Campaigns → Community roundtable → Start campaign**. Select two senders and watch the launch estimate change. Starting this demo campaign only changes its status.
 3. Open **SaaS founders → Delivery plan**. Search for `guest`, select **Preview** and switch between the first message and the follow-up. **Needs review** includes a contact who opted out.
 4. Open **Unibox**. Try a demo AI draft, record an outcome and set a reminder. The **Due** tab already has conversations ready for follow-up.
+5. In **Analytics → Reply outcomes**, choose **Meeting booked**. Unibox opens the conversations behind the count with the same campaign and date filters.
 
 Use **Ctrl+K** or **⌘K** for workspace search. Press **?** for keyboard help.
 
@@ -155,7 +156,7 @@ taylor@example.net,Taylor,Reyes,Northwind,
 
 Import a CSV or paste rows into a draft. Unrecognized columns are ignored unless their headers start with `var:`. Use distinct custom names beginning with a letter, followed by letters, digits or underscores. The importer trims and lowercases addresses, rejects invalid rows and skips duplicates.
 
-**Leads → Blocklist** applies across campaigns. A hard bounce or unsubscribe remains suppressed if you later delete the contact. Exporting from Leads includes all matching rows across pages, including outcomes, reminders and custom fields.
+**Leads → Blocklist** applies across campaigns. A hard bounce or unsubscribe remains suppressed if you later delete the contact. Export all matching exclusions across pages, then [import the blocklist before moving contacts](docs/migration.md#transfer-a-blocklist). The separate Leads export includes outcomes, reminders and custom fields.
 
 <details>
 <summary>See contacts and campaign status</summary>
@@ -185,10 +186,12 @@ Templates work without an AI provider. For assisted writing, save an Anthropic A
 
 Filter reports by period and campaign. Sent messages and distinct contacts reached are separate counts. Open and reply rates count distinct lead records with a campaign send and the corresponding event in the selected period. Repeated events for one lead affect that rate only once. Warmup traffic, manual replies and AI replies are excluded from campaign sends.
 
-<details>
-<summary>See campaign analytics and CSV export</summary>
+**Reply outcomes** counts conversations with a non-automated reply during the period. A lead who replies this week to last week’s message appears here even if you sent them nothing this week. Select a label to open those conversations in Unibox. Labels reflect their current state, so reclassifying or removing a conversation changes earlier reports. **Export CSV** downloads the chart’s daily or monthly activity totals.
 
-![Analytics view comparing sends, opens, replies and bounces over the selected reporting period](docs/images/analytics.png)
+<details>
+<summary>See campaign analytics, reply outcomes and CSV export</summary>
+
+![Analytics view comparing sends, opens, replies, bounces and the current outcome of each conversation](docs/images/analytics.png)
 
 </details>
 

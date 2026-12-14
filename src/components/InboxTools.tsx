@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { AlarmClock, BellPlus, SlidersHorizontal, Tag } from "lucide-react";
 import { Modal } from "./Modal";
-import { outcomeName, outcomes, type InboxFilters } from "@/lib/outcomes";
+import { ranges } from "@/lib/period";
+import { outcomeName, outcomes, outcomeLabels, type InboxFilters } from "@/lib/outcomes";
 import { setOutcome, setReminder, type InboxThread } from "@/actions/inbox";
 
 export type FilterOptions = {
@@ -26,7 +27,7 @@ export function FilterButton({
     <>
       <button
         className={"btn " + (active ? "primary" : "icon")}
-        aria-label="Filter conversations"
+        aria-label={active ? "Filter conversations · " + active + " active" : "Filter conversations"}
         title="Filter conversations"
         onClick={() => setOpen(true)}
       >
@@ -44,6 +45,7 @@ export function FilterButton({
                 campaign: String(values.get("campaign") || ""),
                 mailbox: String(values.get("mailbox") || ""),
                 outcome: String(values.get("outcome") || ""),
+                replies: String(values.get("replies") || ""),
                 scheduled: values.has("scheduled"),
               });
               setOpen(false);
@@ -75,9 +77,20 @@ export function FilterButton({
               Outcome
               <select name="outcome" className="field mt-2 w-full" defaultValue={filters.outcome}>
                 <option value="">All outcomes</option>
-                {Object.entries(outcomes).map(([k, v]) => (
+                {Object.entries(outcomeLabels).map(([k, v]) => (
                   <option key={k} value={k}>
                     {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              Replies received
+              <select name="replies" className="field mt-2 w-full" defaultValue={filters.replies}>
+                <option value="">All messages, including automated notices</option>
+                {ranges.map((n) => (
+                  <option key={n} value={n}>
+                    {n ? "Last " + n + " days" : "All time · replies only"}
                   </option>
                 ))}
               </select>

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { reportPeriod } from "./period";
+import { outcomeLabels, type OutcomeCounts } from "./outcomes";
 
 type Counts = { sent: number; reached: number; opened: number; replied: number };
 
@@ -37,6 +38,29 @@ export async function campaignStats(campaignId?: string) {
     else totals.set(row.cid, rates(row));
   }
   return { totals, variants };
+}
+
+// A reply belongs to the period when it arrived, even when the original send
+// was earlier. Both the report and Unibox use the same set of surviving leads.
+export function leadsWithReplies(start: Date, end: Date) {
+  return Prisma.sql`l.id IN (
+    SELECT "leadId" FROM "EmailLog" WHERE type='REPLIED'
+      AND "sentAt">=${start} AND "sentAt"<${end} AND "leadId" IS NOT NULL
+  )`;
+}
+
+export async function countReplyOutcomes(start: Date, end: Date, campaign?: string) {
+  const groups = await prisma.$queryRaw<{ outcome: string | null; count: number }[]>`
+    SELECT l.outcome, count(*)::int AS count FROM "Lead" l
+    WHERE ${leadsWithReplies(start, end)}
+      ${campaign ? Prisma.sql`AND l."campaignId"=${campaign}` : Prisma.empty}
+    GROUP BY l.outcome`;
+  const counts = Object.fromEntries(Object.keys(outcomeLabels).map((key) => [key, 0])) as OutcomeCounts;
+  for (const { outcome, count } of groups) {
+    const key = outcome ?? "UNLABELED";
+    if (Object.hasOwn(counts, key)) counts[key as keyof OutcomeCounts] = count;
+  }
+  return counts;
 }
 
 export type RoutingDay = { date: string; attempts: number; observed: number };
