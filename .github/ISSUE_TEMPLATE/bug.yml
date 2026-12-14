@@ -1,0 +1,28 @@
+name: Bug report
+description: Report a reproducible problem with the demo or a self-hosted installation.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use fictional data. Leave out credentials, private logs, real messages and addresses.
+        For sensitive reports, follow the [security policy](https://github.com/darkzOGx/open-cold-email/security/policy).
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version and installation method
+      placeholder: "Commit from git rev-parse --short HEAD, Docker Compose on Linux"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can we reproduce it?
+      description: Use the local demo where possible. Include browser or runtime details when relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect and what happened?
+    validations:
+      required: true

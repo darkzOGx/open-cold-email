@@ -1,0 +1,26 @@
+# Add HTTPS with docker compose -f docker-compose.yml -f docker-compose.prod.yml ...
+services:
+  app:
+    ports: !reset []
+    environment:
+      NEXTAUTH_URL: https://${DOMAIN_NAME:?Set DOMAIN_NAME}
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:?Set DOMAIN_NAME}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:

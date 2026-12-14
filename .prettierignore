@@ -1,0 +1,8 @@
+.local/
+.next/
+next-env.d.ts
+node_modules/
+package-lock.json
+prisma/migrations/
+*.md
+docker-compose*.yml

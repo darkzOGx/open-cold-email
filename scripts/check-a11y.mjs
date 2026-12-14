@@ -1,0 +1,49 @@
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
+import { demoBrowser } from "./demo-browser.mjs";
+const require = createRequire(import.meta.url);
+
+await demoBrowser(async ({ page, visit }) => {
+  const failures = new Set();
+  for (const theme of ["light", "dark"]) {
+    for (const route of [
+      "/",
+      "/mailboxes",
+      "/mailboxes?view=warmup",
+      "/mailboxes?view=activity",
+      "/campaigns",
+      "/campaigns/founders",
+      "/campaigns/founders/plan",
+      "/campaigns/new",
+      "/leads",
+      "/leads/discovery",
+      "/leads/blocked",
+      "/unibox",
+      "/analytics",
+      "/settings",
+      "/settings/replies",
+    ]) {
+      await visit(route, 1366, 920, theme);
+      await page.addScriptTag({ path: require.resolve("axe-core/axe.min.js") });
+      const violations = await page.evaluate(async () => {
+        const result = await window.axe.run(document, {
+          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
+          resultTypes: ["violations"],
+        });
+        return result.violations.map((v) => ({
+          id: v.id,
+          nodes: v.nodes.map((n) => ({ node: n.target.join(" "), detail: n.failureSummary })),
+        }));
+      });
+      for (const v of violations) {
+        for (const { node, detail } of v.nodes) {
+          const key = [theme, v.id, detail, v.id === "label-content-name-mismatch" ? node : ""].join(" ");
+          if (!failures.has(key)) console.log(theme, route, v.id, node, detail);
+          failures.add(key);
+        }
+      }
+    }
+    console.log("Checked " + theme + " theme");
+  }
+  assert.equal(failures.size, 0, "Automated accessibility checks failed.");
+});

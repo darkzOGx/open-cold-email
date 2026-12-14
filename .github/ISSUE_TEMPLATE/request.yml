@@ -1,0 +1,17 @@
+name: Workflow suggestion
+description: Describe a task that is hard to complete today.
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What are you trying to do?
+      description: Describe one operator workflow with fictional examples.
+    validations:
+      required: true
+  - type: textarea
+    id: friction
+    attributes:
+      label: Where do you get stuck?
+      description: Mention your current workaround and what a good outcome would look like.
+    validations:
+      required: true

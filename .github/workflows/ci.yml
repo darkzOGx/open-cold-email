@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  app:
+    name: Application, mail flow and demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: integration
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 4s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 4s --health-retries 10
+    env:
+      TEST_POSTGRES_URL: postgresql://postgres:integration@127.0.0.1:5432/postgres
+      TEST_REDIS_PORT: "6379"
+      PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:e2e
+      - run: npm run test:compose
+      - name: Check demo flows, mobile layouts and accessibility
+        env:
+          PORT: "31481"
+        run: |
+          node scripts/demo.mjs > "$RUNNER_TEMP/demo.log" 2>&1 &
+          demo_pid=$!
+          trap 'kill "$demo_pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 12 --retry-delay 3 --retry-connrefused "http://127.0.0.1:$PORT/api/health" || {
+            tail -n 50 "$RUNNER_TEMP/demo.log"
+            exit 1
+          }
+          npm run test:a11y
+          npm run test:demo
+
+  compose:
+    name: Fresh Docker install
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install into empty volumes with delivery off
+        run: |
+          node scripts/setup.mjs
+          docker compose up -d --build --wait --wait-timeout 180
+          curl -fsS http://127.0.0.1:3000/api/health | grep -Fx ok
+          curl -fsS http://127.0.0.1:3000/login -o "$RUNNER_TEMP/login.html"
+          grep -q 'name="username"' "$RUNNER_TEMP/login.html"
+      - name: Start the worker against empty mailboxes
+        run: |
+          WORKERS_ENABLED=true docker compose up -d --wait --wait-timeout 180
+          curl -fsS http://127.0.0.1:3000/api/health | grep -Fx ok
+      - if: failure()
+        run: docker compose logs --tail=40 app setup
+      - if: always()
+        run: docker compose down --volumes

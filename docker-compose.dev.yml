@@ -1,0 +1,6 @@
+# For running Next.js on the host during development.
+services:
+  postgres:
+    ports: ["127.0.0.1:5433:5432"]
+  redis:
+    ports: ["127.0.0.1:6381:6379"]
