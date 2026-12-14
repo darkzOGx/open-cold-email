@@ -94,6 +94,14 @@ New connections start with outreach and warmup off. Select a mailbox row to conf
 - Postgres stores due dates. The worker checks for due contacts every five seconds, prioritizes follow-ups and rechecks the sender budget when claiming work. An SMTP rejection with a permanent bad-recipient code suppresses the address. Other uncertain failures stay held. Delivery reports received later may require manual review.
 - Daily usage counts attempts made through this installation. Messages sent from a phone, provider webmail or another app can also consume your provider quota. Leave room for them when setting limits.
 
+## Investigate an unconfirmed send
+
+1. Open the campaign and expand **Unconfirmed sends**. The list shows failed attempts and reservations still pending after five minutes. Neither state proves that the provider rejected the message.
+2. Match the message ID, sender, recipient, subject and UTC time against the provider’s Sent folder or delivery logs. **Export attempts** includes all matching rows, even when only the latest 50 appear on screen. The CSV contains addresses and subjects. Keep it private.
+3. Review the conversation and blocklist. An incoming reply with the same sender address and an exact `In-Reply-To` match on that mailbox can reach Unibox even if the original send is still unconfirmed. Later replies can continue the same conversation by message ID. The address alone cannot establish that an unconfirmed send reached someone. A direct opt-out stops future sends. These matches never confirm delivery in analytics, trigger an automatic reply or release the original reservation.
+
+A missing Sent copy alone is inconclusive. Keep uncertain contacts on hold and avoid replaying jobs. In the demo, open **Campaigns → Design studios** to inspect a fictional example.
+
 ## Unsubscribe and tracking
 
 With an HTTPS origin, campaign mail carries a visible unsubscribe link, `List-Unsubscribe` and `List-Unsubscribe-Post`. A browser GET displays confirmation. A valid one-click POST or confirmed form adds the address to the workspace blocklist. The address-bound link can still work after a campaign is deleted if the original installation URL, workspace and key remain available.
@@ -164,7 +172,7 @@ Back up first. Record the current commit with `git rev-parse HEAD`. Review chang
 | Blank or empty workspace | Check the Compose project, volume and database URL. Demo data is temporary and separate. |
 | Campaign is waiting | Open **Delivery plan**. Check the window, next due date, sender selection, sync health, daily limit and pause state. |
 | Warmup has no activity | Check both opt-ins, provider permission, matching IMAP identities, different domains, sync, weekday, UTC time and remaining capacity. Missed slots are skipped. |
-| Unconfirmed attempt | Look for the original message at your provider. Do not assume it failed or manually replay the queue. |
+| Unconfirmed attempt | [Compare message IDs with provider records](#investigate-an-unconfirmed-send). |
 | No incoming reply | Try **Sync inbox**, confirm IMAP access, look in INBOX and check the original sending address and message references. |
 | AI draft unavailable | Check the saved key, selected model, provider limits and whether the latest message is still eligible. |
 | Worker configuration changes seem ignored | Recreate the app with the original Compose files. Confirm the values shown under **Settings → Installation**. |

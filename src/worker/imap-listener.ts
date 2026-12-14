@@ -13,7 +13,7 @@ import { isAutomatedSender, processIncomingEmailReply } from "../lib/reply-guy";
 type Folder = "inbox" | "sent";
 type Cursor = { path: string; validity: string; uid: number };
 type Cursors = Partial<Record<Folder, Cursor>>;
-type Contact = { id: string; campaignId: string; firstSent: Date; email: string };
+type Contact = { id: string; campaignId: string; firstAttempt: Date; firstSent: Date | null; email: string };
 
 function normalize(address: string) {
   const email = address.trim().toLowerCase();
@@ -22,65 +22,78 @@ function normalize(address: string) {
   return email;
 }
 
-// Import only conversations Open Cold Email started from this mailbox. Merely being
-// on an uncontacted list is not evidence that personal mail is a campaign reply.
+// Use one database snapshot for reservations and confirmed sends. A message
+// acknowledged during sync must not disappear between separate queries.
 async function contactsFor(account: EmailAccount) {
-  const sent = { emailAccountId: account.id, type: "SENT" };
-  const leads = await prisma.lead.findMany({
-    where: { campaign: { workspaceId: account.workspaceId }, logs: { some: sent } },
-    select: {
-      id: true,
-      email: true,
-      campaignId: true,
-      logs: { where: sent, orderBy: { sentAt: "asc" }, take: 1, select: { sentAt: true } },
-    },
-  });
+  const rows = await prisma.$queryRaw<Contact[]>`
+    SELECT l.id, l."campaignId", l.email, min(e."sentAt") AS "firstAttempt",
+      min(e."sentAt") FILTER (WHERE e.type='SENT') AS "firstSent"
+    FROM "EmailLog" e JOIN "Lead" l ON e."leadId"=l.id
+      JOIN "Campaign" c ON c.id=l."campaignId"
+    WHERE e."emailAccountId"=${account.id} AND c."workspaceId"=${account.workspaceId}
+      AND (e.type='SENT' OR (e.type IN ('PENDING','FAILED')
+        AND e."campaignId"=c.id AND e."messageId" IS NOT NULL AND e."deliveryKey" IS NOT NULL))
+    GROUP BY l.id, l."campaignId", l.email`;
   const contacts = new Map<string, Contact[]>();
-  for (const lead of leads) {
-    if (!lead.logs.length) continue;
-    const address = normalize(lead.email);
+  for (const row of rows) {
+    const address = normalize(row.email);
     const values = contacts.get(address) ?? [];
-    values.push({
-      id: lead.id,
-      email: lead.email,
-      campaignId: lead.campaignId,
-      firstSent: lead.logs[0].sentAt,
-    });
+    values.push(row);
     contacts.set(address, values);
   }
   return contacts;
 }
 
-async function identifyThread(accountId: string, contacts: Contact[], parsed: ParsedMail) {
+// IMAP INTERNALDATE is only precise to a second.
+function precedes(earlier: Date | null, later: Date) {
+  return !!earlier && Math.floor(earlier.getTime() / 1000) <= Math.floor(later.getTime() / 1000);
+}
+
+async function identifyThread(accountId: string, contacts: Contact[], parsed: ParsedMail, sentAt: Date) {
   const references = [parsed.inReplyTo, ...[parsed.references ?? []].flat().reverse()].filter(
     (id): id is string => !!id,
   );
-  if (references.length) {
-    const parents = await prisma.emailLog.findMany({
-      where: {
-        emailAccountId: accountId,
-        type: { in: ["SENT", "REPLIED", "MANUAL_SENT", "AI_REPLY"] },
-        messageId: { in: references },
-      },
-      select: { leadId: true, threadId: true, messageId: true, variantId: true, type: true },
-    });
-    for (const id of references) {
-      const parent = parents.find((log) => log.messageId === id);
-      if (!parent) continue;
-      const contact = contacts.find((lead) => lead.id === parent.leadId);
-      if (!contact) return;
-      return {
-        contact,
-        threadId: parent.threadId || id,
-        variantId: parent.type === "SENT" ? parent.variantId : null,
-      };
-    }
-    // A reference to a thread unknown to this mailbox is stronger evidence
-    // than a coincidental address match. Keep it out of the campaign.
+  if (!references.length) {
+    // A held attempt or a shared address alone cannot identify a conversation.
+    if (contacts.length === 1 && precedes(contacts[0].firstSent, sentAt))
+      return { contact: contacts[0], threadId: undefined, held: false };
     return;
   }
-  // A shared address alone cannot distinguish two campaigns.
-  if (contacts.length === 1) return { contact: contacts[0], threadId: undefined };
+  const parents = await prisma.emailLog.findMany({
+    where: {
+      emailAccountId: accountId,
+      type: { in: ["SENT", "REPLIED", "MANUAL_SENT", "AI_REPLY", "PENDING", "FAILED"] },
+      messageId: { in: references },
+    },
+    select: {
+      leadId: true,
+      campaignId: true,
+      threadId: true,
+      messageId: true,
+      variantId: true,
+      type: true,
+      deliveryKey: true,
+      sentAt: true,
+    },
+  });
+  for (const id of references) {
+    const matches = parents.filter((log) => log.messageId === id);
+    if (!matches.length) continue;
+    if (matches.length !== 1) return;
+    const parent = matches[0];
+    const contact = contacts.find((lead) => lead.id === parent.leadId);
+    if (!contact || (parent.campaignId && parent.campaignId !== contact.campaignId)) return;
+    const uncertain = parent.type === "PENDING" || parent.type === "FAILED";
+    if (uncertain && (id !== parsed.inReplyTo || !parent.deliveryKey || !precedes(parent.sentAt, sentAt)))
+      return;
+    if (!precedes(contact.firstSent, sentAt) && id !== parsed.inReplyTo) return;
+    return {
+      contact,
+      threadId: parent.threadId || id,
+      variantId: parent.type === "SENT" ? parent.variantId : null,
+      held: uncertain || !precedes(contact.firstSent, sentAt),
+    };
+  }
 }
 
 async function messageText(imap: ImapFlow, uid: number) {
@@ -153,13 +166,12 @@ async function importMessage(
     return;
   const target = normalize(incoming ? senderEmail : to[0].address!);
   const sentAt = row.internalDate ? new Date(row.internalDate) : (parsed.date ?? new Date());
-  // IMAP INTERNALDATE is only precise to a second.
-  const options = contacts
-    .get(target)
-    ?.filter(
-      (contact) => Math.floor(contact.firstSent.getTime() / 1000) <= Math.floor(sentAt.getTime() / 1000),
-    );
-  if (!options?.length) return;
+  const options = (contacts.get(target) ?? []).filter((c) => precedes(c.firstAttempt, sentAt));
+  if (!options.length) return;
+  const confirmed = options.filter((c) => precedes(c.firstSent, sentAt));
+  if (!confirmed.length && !parsed.inReplyTo) return;
+  const match = await identifyThread(account.id, options, parsed, sentAt);
+  if (!match && !confirmed.length) return;
 
   const messageId = parsed.messageId?.match(/^<[^<>\s]+@[^<>\s]+>$/)?.[0] ?? null;
   const importKey = createHash("sha256")
@@ -175,7 +187,14 @@ async function importMessage(
   headers.delete("x-auto-response-suppress");
   const human = incoming && !isAutomatedSender(senderEmail, headers);
   const replyCandidate = (log: { id: string; sentAt: Date }) => {
-    if (!human || !messageId || (backfill && log.sentAt.getTime() < Date.now() - 120_000)) return;
+    if (
+      !match ||
+      match.held ||
+      !human ||
+      !messageId ||
+      (backfill && log.sentAt.getTime() < Date.now() - 120_000)
+    )
+      return;
     return { incomingLogId: log.id, senderEmail, headers: parsed.headers };
   };
   if (existing) {
@@ -185,11 +204,16 @@ async function importMessage(
     return;
   }
 
-  const match = await identifyThread(account.id, options, parsed);
   if (!match && !human) return;
   const bodySnippet = await messageText(imap, row.uid);
   const unsubscribe = human && explicitOptOut(parsed.subject || "", bodySnippet);
-  const addresses = [...new Set([senderEmail, ...options.map((lead) => lead.email.trim().toLowerCase())])];
+  const addresses = [
+    ...new Set([
+      senderEmail,
+      ...(match ? [match.contact.email.trim().toLowerCase()] : []),
+      ...confirmed.map((lead) => lead.email.trim().toLowerCase()),
+    ]),
+  ];
   if (!match) {
     // The address has requested suppression even if no single campaign can
     // take credit for the reply. Do not invent a thread for it.

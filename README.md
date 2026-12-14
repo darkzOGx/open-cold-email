@@ -81,7 +81,7 @@ For example, take a daily limit of 40. Eight attempts have already used slots, s
 
 ![SMTP and IMAP mailboxes with usage, warmup reservations, reply reserves and available campaign slots](docs/images/mailboxes.png)
 
-A reservation is written to Postgres before SMTP starts. If delivery cannot be confirmed, the attempt stays on hold. The worker never automatically resends it. Check the provider’s sent folder and the campaign’s unconfirmed sends before deciding what to do.
+A reservation is written to Postgres before SMTP starts. If delivery cannot be confirmed, the attempt stays on hold. The worker never automatically resends it. Expand **Unconfirmed sends** on the campaign to find the mailbox, UTC time, subject and message ID, or export the full list. [Check those details against the provider’s records](docs/self-hosting.md#investigate-an-unconfirmed-send).
 
 ### 28-day email warmup
 

@@ -16,6 +16,7 @@ await demoBrowser(async ({ page, visit, click }) => {
       "/campaigns/founders/plan",
       "/campaigns/founders/plan?q=guest104",
       "/campaigns/community",
+      "/campaigns/design",
       "/campaigns/new",
       "/leads",
       "/leads/discovery",
@@ -30,6 +31,10 @@ await demoBrowser(async ({ page, visit, click }) => {
       if (route.endsWith("?q=guest104")) {
         await click('button[aria-label^="Preview for "]');
         await page.waitForSelector('dialog button[aria-label^="Download sample"]');
+      }
+      if (route === "/campaigns/design") {
+        await click("main details summary");
+        await page.waitForSelector("main details[open] a[download]");
       }
       if (route === "/campaigns/community") {
         await click('button[title="Start campaign"]');

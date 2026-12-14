@@ -45,6 +45,14 @@ await demoBrowser(async ({ page, visit, click, text }) => {
   await click("dialog footer button:last-child");
   await page.waitForSelector('button[title="Resume campaign"]');
   console.log("Passed theme, mailbox policy, sender selection, simulated launch and pause.");
+  await visit("/campaigns/design");
+  await click("main details summary");
+  assert.match(await text("main details[open]"), /roundtable-7042@orbit.example/);
+  const held = await page.$eval("main details[open] a[download]", async (link) =>
+    (await fetch(link.href)).text(),
+  );
+  assert.match(held, /alex@orbit.example,avery@studio.example/);
+  assert.match(held, /<roundtable-7042@orbit.example>/);
   await visit("/campaigns/founders/plan?q=guest");
   await click('button[aria-label^="Preview for "]');
   await page.waitForSelector("dialog[open] article");

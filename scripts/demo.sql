@@ -74,6 +74,12 @@ INSERT INTO "EmailLog" (id,"leadId","campaignId","emailAccountId",type,"sentAt",
 SELECT s.id||'followup', s.id,campaign,account,'SENT',ts+interval '4 days','Re: '||original.subject,'Can I share the discussion guide?',
  replace(json_build_array(campaign,s.id,2)::text,', ',','), '<'||s.id||'-next@demo.example>',original."messageId"
 FROM samples s JOIN "EmailLog" original ON original.id=s.id||'SENT' WHERE d>=4 AND NOT bounced AND NOT replied AND i%5=0 AND (campaign<>'design' OR d>6) AND ts+interval '4 days'<now()-interval '2 hours';
+-- A disconnected SMTP session left a reservation that needs human review.
+INSERT INTO "Lead" (id,"campaignId",email,"firstName","assignedAccountId","updatedAt","createdAt")
+VALUES ('on-hold','design','avery@studio.example','Avery','alex',now()-interval '3 days',now()-interval '9 days');
+INSERT INTO "EmailLog" (id,"leadId","campaignId","emailAccountId",type,"sentAt",subject,"deliveryKey","messageId")
+VALUES ('uncertain','on-hold','design','alex','FAILED',now()-interval '3 days','Studio roundtable invitation',
+  '["design","on-hold",1]','<roundtable-7042@orbit.example>');
 -- Stagger the latest events for the activity list and inbox.
 WITH recent AS (
  SELECT id,row_number() OVER (PARTITION BY type ORDER BY "sentAt" DESC,id) AS rn,type

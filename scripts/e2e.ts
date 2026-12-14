@@ -102,6 +102,7 @@ async function main() {
     for (const path of [
       "/mailboxes/history",
       "/campaigns/check/review",
+      "/campaigns/check/attempts",
       "/leads/export",
       "/leads/blocked/export",
       "/settings/replies",

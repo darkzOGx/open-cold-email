@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { attemptDetails, unconfirmedWhere } from "@/lib/unconfirmed";
 import { CampaignDetailsClient } from "@/components/CampaignDetailsClient";
 import { campaignStats, emptyStats } from "@/lib/metrics";
 import { readSchedule } from "../model";
@@ -35,17 +36,14 @@ export default async function CampaignDetailsPage({ params }: { params: Promise<
       OR: [{ status: "PENDING" }, { status: "CONTACTED", currentStep: { lt: campaign.steps.length } }],
     },
   });
-  const unconfirmed = {
-    campaignId: id,
-    OR: [{ type: "FAILED" }, { type: "PENDING", sentAt: { lt: new Date(Date.now() - 300_000) } }],
-  };
+  const unconfirmed = unconfirmedWhere(id);
   const [{ totals, variants }, held, heldCount] = await Promise.all([
     campaignStats(id),
     prisma.emailLog.findMany({
       where: unconfirmed,
-      orderBy: { sentAt: "desc" },
+      orderBy: [{ sentAt: "desc" }, { id: "asc" }],
       take: 50,
-      select: { lead: { select: { email: true } } },
+      select: attemptDetails,
     }),
     prisma.emailLog.count({ where: unconfirmed }),
   ]);
@@ -74,7 +72,7 @@ export default async function CampaignDetailsPage({ params }: { params: Promise<
         leads: campaign._count.leads,
         remaining,
         stats: totals.get(id) ?? emptyStats,
-        held: held.map((log) => log.lead?.email ?? "Deleted lead"),
+        held,
         heldCount,
         steps: campaign.steps.map((step) => ({
           ...step,

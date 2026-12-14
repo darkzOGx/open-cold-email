@@ -13,6 +13,7 @@ import {
   CircleAlert,
   Clock3,
   Copy,
+  Download,
   FlaskConical,
   MailOpen,
   Pencil,
@@ -34,6 +35,7 @@ import {
 } from "@/app/campaigns/model";
 
 import type { CampaignStats as Stats } from "@/lib/metrics";
+import type { UnconfirmedAttempt } from "@/lib/unconfirmed";
 type Campaign = {
   id: string;
   name: string;
@@ -43,7 +45,7 @@ type Campaign = {
   accounts: number;
   leads: number;
   remaining: number;
-  held: string[];
+  held: UnconfirmedAttempt[];
   heldCount: number;
   pauseReason: string | null;
   stats: Stats;
@@ -172,18 +174,40 @@ export function CampaignDetailsClient({ campaign: c }: { campaign: Campaign }) {
         </p>
       )}
       {c.held.length > 0 && (
-        <details className="panel p-4 text-sm text-amber-200">
-          <summary className="cursor-pointer">
-            {format(c.heldCount)} unconfirmed {c.held.length === 1 ? "send" : "sends"}
+        <details className="panel p-5 text-sm">
+          <summary className="cursor-pointer text-amber-200 font-medium">
+            {format(c.heldCount)} unconfirmed {c.heldCount === 1 ? "send" : "sends"}
           </summary>
-          <p className="my-2">
-            Automatic retries are on hold. Check your mail provider’s sent folder before contacting these
-            leads again.
-          </p>
-          {c.heldCount > c.held.length && <p>Showing the last {c.held.length} attempts.</p>}
-          <ul className="max-h-36 overflow-auto">
-            {c.held.map((email, index) => (
-              <li key={index}>{email}</li>
+          <div className="my-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="muted max-w-xl leading-relaxed">
+              Check your provider’s Sent folder or delivery logs using the message ID. These attempts won’t be
+              retried automatically.
+              {c.heldCount > c.held.length && " Showing the latest " + c.held.length + " attempts."}
+            </p>
+            <a className="btn" href={"/campaigns/" + c.id + "/attempts"} download>
+              <Download size={15} /> Export attempts
+            </a>
+          </div>
+          <ul className="max-h-72 overflow-auto divide-y divide-[var(--line)]">
+            {c.held.map((attempt) => (
+              <li key={attempt.id} className="py-3 break-words">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <strong className="font-medium">{attempt.subject || "No subject"}</strong>
+                  <time className="muted text-xs" dateTime={attempt.sentAt.toISOString()}>
+                    {attempt.sentAt.toISOString().slice(0, 19).replace("T", " ")} UTC
+                  </time>
+                </div>
+                <p className="my-2 flex flex-wrap gap-x-1.5 gap-y-1 text-xs [overflow-wrap:anywhere]">
+                  <span>From {attempt.emailAccount.email}</span>
+                  <span>to {attempt.lead?.email || "deleted contact"}</span>
+                </p>
+                <p className="muted text-xs flex flex-wrap gap-1">
+                  Message ID{" "}
+                  <code className="select-all [overflow-wrap:anywhere]">
+                    {attempt.messageId || "Unavailable"}
+                  </code>
+                </p>
+              </li>
             ))}
           </ul>
         </details>

@@ -64,6 +64,8 @@ Start a fresh `npm run demo` in another terminal. Use Chrome and the same `PORT`
 
 To update README images, run `npm run screenshots` against a fresh demo. Review both themes and the mobile layout. Commit only relevant images. Automated checks complement testing the changed flow with a keyboard.
 
+The [repository preview image](.github/social-preview.png) uses the desktop overview and mobile warmup screenshots. Keep its content fictional when updating the artwork.
+
 ## Submit a pull request
 
 Describe the operator's problem, your change and how you checked it. For an interface change, include a demo screenshot. For a change that affects delivery or data, explain how you tested failure and recovery. Keep real addresses, message bodies, credentials and database exports out of issues, commits and screenshots.
