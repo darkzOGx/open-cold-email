@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { demoBrowser } from "./demo-browser.mjs";
 const require = createRequire(import.meta.url);
 
-await demoBrowser(async ({ page, visit }) => {
+await demoBrowser(async ({ page, visit, click }) => {
   const failures = new Set();
   for (const theme of ["light", "dark"]) {
     for (const route of [
@@ -14,6 +14,8 @@ await demoBrowser(async ({ page, visit }) => {
       "/campaigns",
       "/campaigns/founders",
       "/campaigns/founders/plan",
+      "/campaigns/founders/plan?q=guest104",
+      "/campaigns/community",
       "/campaigns/new",
       "/leads",
       "/leads/discovery",
@@ -25,6 +27,14 @@ await demoBrowser(async ({ page, visit }) => {
       "/settings/replies",
     ]) {
       await visit(route, 1366, 920, theme);
+      if (route.endsWith("?q=guest104")) {
+        await click('button[aria-label^="Preview for "]');
+        await page.waitForSelector('dialog button[aria-label^="Download sample"]');
+      }
+      if (route === "/campaigns/community") {
+        await click('button[title="Start campaign"]');
+        await page.waitForSelector('dialog input[name="sender"]');
+      }
       await page.addScriptTag({ path: require.resolve("axe-core/axe.min.js") });
       const violations = await page.evaluate(async () => {
         const result = await window.axe.run(document, {

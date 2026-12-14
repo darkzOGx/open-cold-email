@@ -1,9 +1,9 @@
 "use client";
 
-import { Eye, Pencil } from "lucide-react";
+import { Download, Eye, Pencil } from "lucide-react";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { previewLead, savePersonalization } from "@/actions/plan";
+import { downloadSample, previewLead, savePersonalization } from "@/actions/plan";
 import { fillCopy } from "@/lib/spintax";
 import { Modal } from "./Modal";
 
@@ -26,6 +26,8 @@ function Personalization({
   const [editing, setEditing] = useState(false);
   const [saving, begin] = useTransition();
   const [failed, setFailed] = useState(false);
+  const [downloading, setDownloading] = useState<number | null>(null);
+  const [sampleError, setSampleError] = useState("");
   const step = data.steps[index];
   const missing = (s: Preview["steps"][number]) => s.required.filter((k) => !fields[k]?.trim());
   const gaps = missing(step);
@@ -33,6 +35,32 @@ function Personalization({
     data.keys.filter((k) => fields[k] !== data.fields[k]).map((k) => [k, fields[k]]),
   );
   const dirty = Object.keys(changes).length > 0;
+  async function sample(version: number) {
+    if (dirty || saving || downloading !== null) return;
+    setDownloading(version);
+    setSampleError("");
+    try {
+      const bytes = await downloadSample(campaignId, id, data.revision, step.step, version);
+      if (!bytes) {
+        setSampleError(
+          "Check the saved message, previous subject and required fields, then reopen the preview.",
+        );
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "message/rfc822" }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      const suffix = step.versions.length > 1 ? "-version-" + (version + 1) : "";
+      anchor.download = "sample-step-" + step.step + suffix + ".eml";
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setSampleError("Couldn’t prepare the sample. Reopen the preview and try again.");
+    } finally {
+      setDownloading(null);
+    }
+  }
+
   function save() {
     if (!data.editable || !dirty || saving) return;
     begin(async () => {
@@ -64,7 +92,11 @@ function Personalization({
             className="btn"
             aria-label={"Preview step " + s.step}
             aria-pressed={index === i}
-            onClick={() => setIndex(i)}
+            onClick={() => {
+              setSampleError("");
+              setIndex(i);
+            }}
+            disabled={downloading !== null}
           >
             Step {s.step}
             {missing(s).length > 0 && (
@@ -103,21 +135,44 @@ function Personalization({
       {step.versions.map((v, i) => {
         const copy = fillCopy(v, fields);
         return (
-          <article className="p-4 bg-[var(--subtle)] rounded-xl" key={i}>
-            {v.name && (
-              <div className="text-violet-300 mb-2 text-xs font-medium">
-                Variant {v.name} · {v.weight}%
-              </div>
+          <article
+            className="grid grid-cols-1 gap-3 p-4 bg-[var(--subtle)] rounded-xl sm:grid-cols-[minmax(0,1fr)_auto]"
+            key={i}
+          >
+            <div className="min-w-0">
+              {v.name && (
+                <div className="text-violet-300 mb-2 text-xs font-medium">
+                  Variant {v.name} · {v.weight}%
+                </div>
+              )}
+              <h3 className="font-semibold">{v.replySubject || copy.subject || "No subject"}</h3>
+            </div>
+            <div className="whitespace-pre-wrap leading-relaxed sm:col-span-full sm:row-start-2">
+              {copy.body || "No message"}
+            </div>
+            {!editing && !gaps.length && copy.body && (v.replySubject || copy.subject) && (
+              <button
+                className="btn !text-xs place-self-start sm:col-start-2 sm:row-start-1"
+                aria-label={"Download sample .eml" + (v.name ? " for variant " + v.name : "")}
+                disabled={downloading !== null}
+                onClick={() => sample(i)}
+              >
+                <Download size={14} />
+                {downloading === i ? "Preparing…" : "Sample .eml"}
+              </button>
             )}
-            <h3 className="font-semibold">{v.replySubject || copy.subject || "No subject"}</h3>
-            <div className="mt-3 whitespace-pre-wrap leading-relaxed">{copy.body || "No message"}</div>
           </article>
         );
       })}
       <p className="muted text-xs leading-relaxed">
-        Plain-text preview with the first spintax choice. The unsubscribe footer and optional tracking are
-        added at send time.
+        Samples use saved contact details and the first spintax choice. They include instructions for opting
+        out by reply. Downloading a sample sends no email.
       </p>
+      {sampleError && (
+        <p className="text-rose-300" role="alert">
+          {sampleError}
+        </p>
+      )}
       {failed && (
         <p role="alert" className="text-rose-300">
           Couldn’t save these changes. Refresh the plan and check the campaign status.

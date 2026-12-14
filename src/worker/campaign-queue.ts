@@ -4,11 +4,12 @@ import { prisma } from "../lib/prisma";
 import { lockRecipient, mailboxBudgets } from "../lib/mailboxes";
 import { deliveryKey, previousThreads, threadReferences, needsThread } from "../lib/campaign-thread";
 import { stepFields } from "../lib/campaign-review";
-import { fieldValue, leadVariables, replaceSpintax, replaceVariables } from "../lib/spintax";
+import { fieldValue, leadVariables } from "../lib/spintax";
+import { renderCampaignCopy } from "../lib/campaign-copy";
 import { isInSendingWindow, eligibleForStep } from "../lib/sending-window";
 import { suppressionReason } from "../lib/suppression";
 import { sendEmailViaAccount } from "../lib/email-engine";
-import { escapeHtml, outgoingId, reserveMailbox, invalidMailbox, markBounce } from "../lib/delivery";
+import { outgoingId, reserveMailbox, invalidMailbox, markBounce } from "../lib/delivery";
 import { CAMPAIGN_QUEUE_NAME, redisConnection } from "../lib/queues";
 import { campaignFooter, unsubscribeLink } from "../lib/opt-out";
 import { injectTracking } from "../lib/tracking";
@@ -88,14 +89,8 @@ async function reserve({ leadId, campaignId, stepOrder }: Task, now: Date) {
       });
       return defer(null);
     }
-    const escaped = Object.fromEntries(
-      Object.entries(variables).map(([k, value]) => [k, escapeHtml(fieldValue(variables, k))]),
-    );
     const thread = copy.subject?.trim() ? undefined : parent;
-    const subject =
-      thread?.subject ??
-      replaceVariables(replaceSpintax(copy.subject ?? ""), variables).replace(/[\r\n]+/g, " ");
-    const body = replaceVariables(replaceSpintax(copy.body), escaped);
+    const { subject, body } = renderCampaignCopy(copy, variables, { replySubject: thread?.subject });
     if (!subject.trim() || !messageText(body)) {
       // Personalization can erase an entire message. Let the operator correct the template.
       await tx.campaign.update({

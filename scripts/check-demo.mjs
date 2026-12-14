@@ -1,5 +1,10 @@
 // Exercise the isolated demo, never an authenticated or external deployment.
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { simpleParser } from "mailparser";
 import { demoBrowser } from "./demo-browser.mjs";
 
 await demoBrowser(async ({ page, visit, click, text }) => {
@@ -47,6 +52,28 @@ await demoBrowser(async ({ page, visit, click, text }) => {
   await page.waitForFunction(() =>
     document.querySelector("dialog[open] article")?.innerText.includes("Hi Sam"),
   );
+  const dir = await mkdtemp(join(tmpdir(), "oce-sample-"));
+  const context = page.browserContext();
+  try {
+    await context.setDownloadBehavior({ policy: "allow", downloadPath: dir });
+    await click('dialog [aria-label="Download sample .eml for variant B"]');
+    const path = join(dir, "sample-step-1-version-2.eml");
+    let bytes;
+    for (let i = 0; i < 100 && !bytes; i++) {
+      bytes = await readFile(path).catch(() => null);
+      if (!bytes) await delay(100);
+    }
+    assert.ok(bytes, "Download sample from preview");
+    const mail = await simpleParser(bytes);
+    assert.equal(mail.subject, "Roundtable with Horizon");
+    assert.match(mail.text, /Hi Sam,/);
+    assert.match(String(mail.html), /<p>Hi Sam,/);
+    assert.doesNotMatch(bytes.toString(), /guest\d+@example|\/api\/track/);
+    console.log("Downloaded and parsed an offline HTML and plain-text sample.");
+  } finally {
+    await context.setDownloadBehavior({ policy: "default" });
+    await rm(dir, { recursive: true, force: true });
+  }
   await click('dialog[open] [aria-label="Preview step 2"]');
   await page.waitForFunction(() =>
     document.querySelector("dialog[open] article")?.innerText.includes("discussion guide"),

@@ -2,6 +2,7 @@
 
 import { previousThreads, needsThread } from "@/lib/campaign-thread";
 import { prisma } from "@/lib/prisma";
+import { renderCampaignCopy, sampleBytes } from "@/lib/campaign-copy";
 import { planCampaign, inspectPlan } from "@/lib/delivery-plan";
 import { reviewRows, stepFields } from "@/lib/campaign-review";
 import { messageText } from "@/app/campaigns/model";
@@ -105,12 +106,49 @@ async function recipient(db: Prisma.TransactionClient, workspaceId: string, camp
   const fields = Object.fromEntries([...names].map((name) => [name, fieldValue(values, name)]));
   const keys = [...names].filter((name) => standard.includes(name) || customKey(name));
   const revision = lead.updatedAt.toISOString() + "/" + lead.campaign.updatedAt.toISOString();
-  return { lead, view: { steps, email: lead.email, revision, editable, fields, keys } };
+  return { lead, rows, parent, view: { steps, email: lead.email, revision, editable, fields, keys } };
 }
 
 export async function previewLead(campaignId: string, id: string) {
   const { id: workspaceId } = await prisma.workspace.findFirstOrThrow({ select: { id: true } });
   return (await recipient(prisma, workspaceId, campaignId, id))?.view ?? null;
+}
+
+export async function downloadSample(
+  campaignId: string,
+  id: string,
+  revision: string,
+  step: number,
+  version: number,
+) {
+  if (!Number.isInteger(step) || !Number.isInteger(version) || version < 0) return null;
+  const { id: workspaceId } = await prisma.workspace.findFirstOrThrow({ select: { id: true } });
+  const current = await recipient(prisma, workspaceId, campaignId, id);
+  if (!current || current.view.revision !== revision) return null;
+  const { rows, parent, view } = current;
+  const position = rows.findIndex((s) => s.order === step);
+  if (position === -1) return null;
+
+  const row = rows[position];
+  const selected = (row.variants.length ? row.variants : [row])[version];
+  if (!selected || view.steps[position].required.some((key) => !view.fields[key])) return null;
+  const copy = renderCampaignCopy(selected, view.fields, { preview: true });
+  if (!messageText(copy.body)) return null;
+  if (!selected.subject?.trim() && step > 1) {
+    // Walk unsent parents using the first listed variant. Only a confirmed
+    // send can supply the subject for a step the contact has already passed.
+    let subject = parent?.subject;
+    for (let i = position - 1; i >= 0; i--) {
+      const source = rows[i].variants[0] ?? rows[i];
+      if (!source.subject?.trim()) continue;
+      if (templateFields(source.subject).some((key) => !view.fields[key])) return null;
+      subject = renderCampaignCopy(source, view.fields, { preview: true }).subject;
+      break;
+    }
+    if (!subject?.trim()) return null;
+    copy.subject = /^re:/i.test(subject) ? subject : "Re: " + subject;
+  }
+  return copy.subject.trim() ? sampleBytes(copy) : null;
 }
 
 export async function savePersonalization(

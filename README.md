@@ -27,7 +27,7 @@ Open [127.0.0.1:3000](http://127.0.0.1:3000). The demo starts a temporary Postgr
 
 1. Open **Mailboxes → Warmup**. Compare a new mailbox with one on the steady schedule. Under **Activity**, compare attempted routing checks with those seen in the receiving inbox.
 2. Open **Campaigns → Community roundtable → Start campaign**. Select two senders and watch the launch estimate change. Starting this demo campaign only changes its status.
-3. Open **SaaS founders → Delivery plan**. Search for `guest`, select **Preview** and switch between the first message and the follow-up. **Needs review** includes a contact who opted out.
+3. Open **SaaS founders → Delivery plan**. Search for `guest104`, select **Preview** and download **Sample .eml** for either version. Switch to step 2 to check the follow-up. **Needs review** includes a contact who opted out.
 4. Open **Unibox**. Try a demo AI draft, record an outcome and set a reminder. The **Due** tab already has conversations ready for follow-up.
 5. In **Analytics → Reply outcomes**, choose **Meeting booked**. Unibox opens the conversations behind the count with the same campaign and date filters.
 
@@ -130,10 +130,14 @@ Open a campaign’s **Delivery plan** to see the next step, sender and reason fo
 
 **Preview** shows every remaining step and A/B version for one contact. In a draft or paused campaign, select **Edit fields** to try a correction and **Save contact** to keep it. The preview uses the first spintax option and never queues a message.
 
+**Sample .eml** downloads the selected version as an email file with HTML and plain text. Open it in a compatible mail client to check formatting before connecting a mailbox. The sample uses fictional addresses in the headers, saved contact fields in the message and an opt-out instruction by reply. It has no live unsubscribe token or app tracking. Keep it private and remember that links and remote images in your template can still point to external sites.
+
+For a threaded sample, an earlier confirmed message supplies the subject. If the preceding step is unsent, the sample follows its first listed version. The campaign worker uses the version each contact actually received.
+
 <details>
 <summary>See a personalized A/B preview</summary>
 
-![Plain-text preview of two subject variants for the same recipient](docs/images/preview.png)
+![Personalized A/B subject lines and a downloadable .eml sample for each variant](docs/images/preview.png)
 
 </details>
 

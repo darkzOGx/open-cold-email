@@ -29,7 +29,7 @@ test("real SMTP keeps a follow-up on its actual variant and mailbox, resets on a
     await store.close();
   });
   const { deliverStep } = await import("../src/worker/campaign-queue");
-  const { previewLead } = await import("../src/actions/plan");
+  const { previewLead, downloadSample } = await import("../src/actions/plan");
   const { getLaunchPlan } = await import("../src/actions/mailboxes");
   const { toggleCampaignStatus } = await import("../src/actions");
   const { id: workspaceId } = await prisma.workspace.create({ data: { name: "Test" } });
@@ -78,10 +78,15 @@ test("real SMTP keeps a follow-up on its actual variant and mailbox, resets on a
   assert.ok(original.messageId);
   assert.equal(original.inReplyTo, undefined);
   await prisma.lead.update({ where: { id: leadId }, data: { firstName: "Changed" } });
-  assert.equal(
-    (await previewLead(campaignId, leadId))?.steps[0].versions[0].replySubject,
-    "Re: " + original.subject,
-  );
+  const view = await previewLead(campaignId, leadId);
+  assert.ok(view);
+  assert.equal(view.steps[0].versions[0].replySubject, "Re: " + original.subject);
+  const bytes = await downloadSample(campaignId, leadId, view.revision, 2, 0);
+  assert.ok(bytes);
+  const preview = await simpleParser(Buffer.from(bytes));
+  assert.equal(preview.subject, "Re: " + original.subject);
+  assert.equal(preview.inReplyTo, undefined);
+  assert.equal(mail.delivered.length, 1);
   assert.equal((await getLaunchPlan(campaignId)).thread, 0);
   await send(2);
   const second = await simpleParser(mail.delivered[1]);
