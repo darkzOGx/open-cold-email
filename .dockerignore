@@ -18,5 +18,6 @@ docs
 .github
 next-env.d.ts
 tests
+scripts/e2e.ts
 README.md
 *.md
