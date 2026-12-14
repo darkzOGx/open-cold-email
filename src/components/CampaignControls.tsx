@@ -64,6 +64,7 @@ export function CampaignAction({
       plan.deliveryPaused ||
       !selected.length ||
       !!plan.invalid ||
+      !!plan.thread ||
       !!plan.missing ||
       !!plan.overlap ||
       plan.required.some((id) => !selected.includes(id)) ||

@@ -78,10 +78,11 @@ export function balanceVariants(variants: Variant[]) {
   }));
 }
 
-export function sequenceError(steps: SequenceStep[], allowUnfinished = false) {
+export function sequenceError(steps: SequenceStep[], allowUnfinished = false, firstOrder = 1) {
   if (!steps.length) return "Add a message to the sequence.";
   for (const [index, step] of steps.entries()) {
-    const label = "Step " + (index + 1);
+    const order = firstOrder + index;
+    const label = "Step " + order;
     if (!Number.isInteger(step.waitDays) || step.waitDays < 0 || step.waitDays > 36500)
       return label + " needs a whole number of days from 0 to 36,500.";
     const { variants } = step;
@@ -95,9 +96,16 @@ export function sequenceError(steps: SequenceStep[], allowUnfinished = false) {
     }
     if (
       !allowUnfinished &&
-      (variants.length ? variants : [step]).some((v) => !v.subject?.trim() || !messageText(v.body))
+      (variants.length ? variants : [step]).some(
+        (v) => (order === 1 && !v.subject?.trim()) || !messageText(v.body),
+      )
     )
-      return label + " needs a subject and message for every version.";
+      return (
+        label +
+        (order === 1
+          ? " needs a subject and message for every version."
+          : " needs a message for every version.")
+      );
   }
   return "";
 }

@@ -145,7 +145,6 @@ async function eligibleReply(incomingLogId: string) {
     leadId: lead.id,
     email: lead.email,
     emailAccountId: log.emailAccountId,
-    inReplyTo: log.messageId,
     subject: subject || "Your message",
     body: log.bodySnippet,
     apiKey: config.anthropicApiKey.trim(),
@@ -211,7 +210,6 @@ export async function runReplyJob(job: ReplyJob) {
     leadId: current.leadId,
     body,
     emailAccountId: current.emailAccountId,
-    inReplyTo: current.inReplyTo,
     subject: "Re: " + current.subject,
   });
 }

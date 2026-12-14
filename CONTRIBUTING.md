@@ -44,6 +44,8 @@ Use `npm run format` to apply Prettier. The Compose check renders configurations
 
 The app uses Nodemailer directly for SMTP. The NextAuth configuration uses credentials and Google only. Its optional email provider declares an older Nodemailer peer, so the npm override keeps a single transport version. Revisit that override if you change the sign-in providers.
 
+The [fresh Docker job](.github/workflows/ci.yml) uses the Docker-only instructions, builds the standalone image, signs in through Chrome and adds a fictional contact. It restarts with workers enabled and checks that the draft persists with zero sends. Run this check only against empty test volumes.
+
 ### Test the full mail flow
 
 Use disposable PostgreSQL and Redis services on `127.0.0.1` and a local Chrome installation. Set the variables below in the test shell. See the [CI workflow](.github/workflows/ci.yml) for a working example.

@@ -17,7 +17,7 @@ export function LaunchReview({
 }) {
   const { capacity, starts, followups, waiting } = forecast(plan.mailboxes, selected, plan);
   const missing = plan.required.some((id) => !selected.includes(id));
-  const warnings = plan.missing + plan.overlap;
+  const warnings = plan.missing + plan.overlap + plan.thread;
   const review = "/campaigns/" + plan.id + "/review";
   const window = plan.window;
   const next =
@@ -40,7 +40,13 @@ export function LaunchReview({
           {warnings > 0 && (
             <>
               <p className="my-1">
-                {plan.missing} missing personalization · {plan.overlap} active in another campaign
+                {[
+                  plan.missing && plan.missing + " missing personalization",
+                  plan.overlap && plan.overlap + " active in another campaign",
+                  plan.thread && plan.thread + " missing thread history",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </p>
               {plan.examples.map((row) => (
                 <div key={row.email} className="text-xs my-1">
@@ -48,7 +54,13 @@ export function LaunchReview({
                 </div>
               ))}
               <p className="muted text-xs mt-2">
-                Add a fallback like <code>{"{{firstName|there}}"}</code> or remove overlapping contacts.
+                {plan.thread ? (
+                  "Use an explicit subject to start a new thread when the previous email cannot be confirmed."
+                ) : (
+                  <>
+                    Add a fallback like <code>{"{{firstName|there}}"}</code> or remove overlapping contacts.
+                  </>
+                )}
               </p>
             </>
           )}

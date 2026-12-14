@@ -51,6 +51,12 @@ await demoBrowser(async ({ page, visit, click, text }) => {
   await page.waitForFunction(() =>
     document.querySelector("dialog[open] article")?.innerText.includes("discussion guide"),
   );
+  assert.equal(await text("dialog[open] article h3"), "Reply to step 1");
+  await page.keyboard.press("Escape");
+  await visit("/campaigns/founders/plan?q=example.com");
+  await click('button[aria-label^="Preview for "]');
+  await page.waitForSelector("dialog[open] article h3");
+  assert.match(await text("dialog[open] article h3"), /^Re: /);
   await page.keyboard.press("Escape");
   await visit("/campaigns/founders/plan?state=review");
   assert.match(await text("main"), /guest100@example.org/);

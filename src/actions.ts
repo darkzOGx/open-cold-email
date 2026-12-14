@@ -394,9 +394,9 @@ export async function updateCampaign(
   return { success: true };
 }
 
-export async function sendReply(leadId: string, body: string, threadingInfo?: { subject?: string }) {
-  await sendManualReply({ leadId, body, subject: threadingInfo?.subject });
-  return { success: true };
+export async function sendReply(leadId: string, body: string, incomingLogId: string) {
+  const result = await sendManualReply({ leadId, body, incomingLogId });
+  return { success: result !== "stale" };
 }
 
 export async function getThreadMessages(leadId: string) {
@@ -484,6 +484,7 @@ export async function toggleCampaignStatus(id: string, currentStatus: string, se
         if (available !== ids.length) throw new Error("A selected mailbox is unavailable.");
         const plan = await reviewCampaign(tx, campaign);
         if (plan.invalid) throw new Error(plan.invalid);
+        if (plan.thread) throw new Error("Review missing thread history before launching this sequence.");
         if (plan.overlap || plan.missing)
           throw new Error("Resolve missing fields or other campaign overlaps in launch review.");
         if (!plan.eligible) throw new Error("Add eligible leads before launching.");

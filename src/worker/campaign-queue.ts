@@ -2,6 +2,7 @@ import { DateTime } from "luxon";
 import { Queue, Worker } from "bullmq";
 import { prisma } from "../lib/prisma";
 import { lockRecipient, mailboxBudgets } from "../lib/mailboxes";
+import { deliveryKey, previousThreads, threadReferences, needsThread } from "../lib/campaign-thread";
 import { stepFields } from "../lib/campaign-review";
 import { fieldValue, leadVariables, replaceSpintax, replaceVariables } from "../lib/spintax";
 import { isInSendingWindow, eligibleForStep } from "../lib/sending-window";
@@ -41,8 +42,8 @@ async function reserve({ leadId, campaignId, stepOrder }: Task, now: Date) {
       where: { campaignId, order: stepOrder },
       include: { variants: true },
     });
-    if (!step || sequenceError([step])) return defer(null);
-    const key = JSON.stringify([campaignId, leadId, stepOrder]);
+    if (!step || sequenceError([step], false, stepOrder)) return defer(null);
+    const key = deliveryKey(campaignId, leadId, stepOrder);
     if (await tx.emailLog.findUnique({ where: { deliveryKey: key }, select: { id: true } }))
       return defer(null);
     const reason = await suppressionReason(tx, campaign.workspaceId, lead.email);
@@ -55,6 +56,23 @@ async function reserve({ leadId, campaignId, stepOrder }: Task, now: Date) {
         },
       });
       return;
+    }
+    // Check all the variants before making the random selection, just as
+    // launch review does. A missing parent must never turn into a new send.
+    const threaded = stepOrder > 1 && needsThread(step);
+    const parent = threaded ? (await previousThreads(tx, campaignId, [lead])).get(leadId) : undefined;
+    if (threaded && !parent) {
+      await tx.campaign.update({
+        where: { id: campaignId },
+        data: {
+          status: "PAUSED",
+          pauseReason:
+            "The previous message for step " +
+            stepOrder +
+            " is missing. Review the thread or give the follow-up a new subject.",
+        },
+      });
+      return defer(null);
     }
     let roll = Math.random() * 100;
     const variant = step.variants.find((v) => (roll -= v.weight) < 0);
@@ -73,7 +91,10 @@ async function reserve({ leadId, campaignId, stepOrder }: Task, now: Date) {
     const escaped = Object.fromEntries(
       Object.entries(variables).map(([k, value]) => [k, escapeHtml(fieldValue(variables, k))]),
     );
-    const subject = replaceVariables(replaceSpintax(copy.subject ?? ""), variables).replace(/[\r\n]+/g, " ");
+    const thread = copy.subject?.trim() ? undefined : parent;
+    const subject =
+      thread?.subject ??
+      replaceVariables(replaceSpintax(copy.subject ?? ""), variables).replace(/[\r\n]+/g, " ");
     const body = replaceVariables(replaceSpintax(copy.body), escaped);
     if (!subject.trim() || !messageText(body)) {
       // Personalization can erase an entire message. Let the operator correct the template.
@@ -95,6 +116,9 @@ async function reserve({ leadId, campaignId, stepOrder }: Task, now: Date) {
     });
     if (!account) return defer(60_000);
     const messageId = outgoingId(account.email);
+    const references = thread
+      ? await threadReferences(tx, campaignId, lead.id, account.id, thread)
+      : undefined;
     const log = await tx.emailLog.create({
       data: {
         deliveryKey: key,
@@ -105,6 +129,7 @@ async function reserve({ leadId, campaignId, stepOrder }: Task, now: Date) {
         subject,
         bodySnippet: body,
         variantId: variant?.id,
+        threadId: thread?.root ?? messageId,
         messageId,
         sentAt: now,
       },
@@ -113,7 +138,16 @@ async function reserve({ leadId, campaignId, stepOrder }: Task, now: Date) {
       where: { id: leadId },
       data: { nextScheduledAt: null, assignedAccountId: account.id },
     });
-    return { account, log, to: lead.email, subject, body, messageId };
+    return {
+      account,
+      log,
+      to: lead.email,
+      subject,
+      body,
+      messageId,
+      inReplyTo: thread?.messageId,
+      references,
+    };
   });
 }
 
@@ -127,6 +161,8 @@ export async function deliverStep(task: Task, now = new Date()) {
       to,
       subject,
       messageId,
+      inReplyTo: payload.inReplyTo,
+      references: payload.references,
       ...campaignFooter(
         injectTracking(body, log.id),
         messageText(body),

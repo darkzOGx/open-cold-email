@@ -191,13 +191,18 @@ function StepEditor({
         </div>
       )}
       <label className="block font-medium">
-        Subject
+        Subject {index > 0 && <span className="muted font-normal">(optional)</span>}
         <input
           className="field mt-2 w-full"
           value={(active ?? step).subject ?? ""}
-          placeholder="Write a subject line"
+          placeholder={index ? "Reply in the previous thread" : "Write a subject line"}
           onChange={(e) => edit({ subject: e.target.value })}
         />
+        {index > 0 && (
+          <span className="mt-2 block text-xs font-normal muted">
+            Leave blank to continue the conversation. A new subject starts a separate thread.
+          </span>
+        )}
       </label>
       <RichTextEditor
         key={active?.name ?? "single"}

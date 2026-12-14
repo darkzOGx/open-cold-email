@@ -148,13 +148,16 @@ async function main() {
         text,
       );
     }
-    const see = (text: string) => page.waitForFunction((t) => document.body.innerText.includes(t), {}, text);
+    const see = (text: string) => page.waitForFunction((t) => document.body?.innerText.includes(t), {}, text);
     try {
       await go("/mailboxes");
       assert.equal(new URL(page.url()).pathname, "/login");
       await page.type('[name="username"]', env.ADMIN_USERNAME);
       await page.type('[name="password"]', env.ADMIN_PASSWORD);
-      await page.click('button[type="submit"]');
+      await Promise.all([
+        page.waitForNavigation({ waitUntil: "networkidle2" }),
+        page.click('button[type="submit"]'),
+      ]);
       await see("Add mailbox");
       await go("/");
       await see("Set up your workspace");
@@ -254,10 +257,40 @@ async function main() {
       await see("Can you send the next page?");
       await page.locator('[contenteditable="true"]').click();
       await page.keyboard.type("Yes, here it is.");
+
+      // Simulate a background inbox sync while the original tab is still composing.
+      const syncTab = await browser.newPage();
+      try {
+        mail.inbox.push(
+          [
+            "From: Avery <reader@example.org>",
+            "To: admin@example.org",
+            "Subject: Re: Welcome Avery",
+            "Message-ID: <second-reply@example.org>",
+            "In-Reply-To: " + original.messageId,
+            "Date: " + new Date(Date.now() + 3000).toUTCString(),
+            "",
+            "Could you include a copy for my team?",
+          ].join("\r\n"),
+        );
+        await syncTab.goto(origin + "/unibox", { waitUntil: "networkidle2" });
+        await syncTab.click('button[aria-label="Sync inbox"]');
+        await expectSoon("new reply during draft", async () =>
+          Boolean(await db.emailLog.findFirst({ where: { messageId: "<second-reply@example.org>" } })),
+        );
+      } finally {
+        await syncTab.close();
+      }
+      await page.bringToFront();
+      await click("Send reply");
+      await see("Review the latest message");
+      await see("Could you include a copy for my team?");
+      assert.equal(mail.delivered.length, 1);
+      assert.equal(await page.$eval('[contenteditable="true"]', (el) => el.textContent), "Yes, here it is.");
       await click("Send reply");
       await expectSoon("threaded reply", () => mail.delivered.length === 2);
       const manual = await simpleParser(mail.delivered[1]);
-      assert.equal(manual.inReplyTo, "<loopback-reply@example.org>");
+      assert.equal(manual.inReplyTo, "<second-reply@example.org>");
       assert.doesNotMatch(String(manual.html), /api\/track\//);
       await expectSoon(
         "reply saved",
@@ -265,7 +298,7 @@ async function main() {
       );
       await go("/unibox");
       await see("Yes, here it is.");
-      assert.equal(await db.emailLog.count({ where: { type: "REPLIED" } }), 1);
+      assert.equal(await db.emailLog.count({ where: { type: "REPLIED" } }), 2);
       assert.equal((await db.lead.findFirstOrThrow()).status, "REPLIED");
 
       await page.select('select[aria-label="Conversation outcome"]', "INTERESTED");
@@ -276,7 +309,9 @@ async function main() {
       await page.click('button[title="Set reminder"]');
       await click("Save reminder");
       await expectSoon("saved reminder", async () => !!(await db.lead.findFirstOrThrow()).remindAt);
-      console.log("Passed inbox sync, outcomes, reminders, threaded reply and duplicate checks.");
+      console.log(
+        "Passed inbox sync, draft preservation, outcomes, reminders, threaded reply and duplicate checks.",
+      );
       await go("/analytics");
       await see("Loopback integration");
       const csv = await page.evaluate(async () => (await fetch("/leads/export")).text());

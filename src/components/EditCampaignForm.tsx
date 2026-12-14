@@ -505,12 +505,16 @@ function Review({
   const [index, setIndex] = useState(0);
   const [version, setVersion] = useState(0);
   const recipient = recipients[index] ?? example;
-  const messages = steps.flatMap<{ message: Message; label: string }>((step, i) =>
+  const messages = steps.flatMap<{ message: Message; label: string; previousStep: number }>((step, i) =>
     step.variants.length
-      ? step.variants.map((v) => ({ message: v, label: "Step " + (i + 1) + " · Variant " + v.name }))
-      : [{ message: step, label: "Step " + (i + 1) }],
+      ? step.variants.map((v) => ({
+          message: v,
+          previousStep: i,
+          label: "Step " + (i + 1) + " · Variant " + v.name,
+        }))
+      : [{ message: step, previousStep: i, label: "Step " + (i + 1) }],
   );
-  const { message } = messages[version];
+  const { message, previousStep } = messages[version];
   const issue = scheduleError(schedule) || sequenceError(steps);
   return (
     <>
@@ -567,7 +571,9 @@ function Review({
           {recipient.email}
         </p>
         <h4 className="border-b border-white/10 pb-4 font-medium">
-          {previewText(message.subject ?? "", recipient) || "No subject"}
+          {previousStep && !message.subject?.trim()
+            ? "Reply to step " + previousStep
+            : previewText(message.subject ?? "", recipient) || "No subject"}
         </h4>
         <p className="whitespace-pre-wrap leading-relaxed text-zinc-300">
           {previewText(messageText(message.body), recipient) || "No message yet."}

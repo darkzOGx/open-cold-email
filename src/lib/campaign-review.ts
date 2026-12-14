@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { readSchedule, scheduleError, sequenceError, type SequenceStep } from "../app/campaigns/model";
+import { needsThread, previousThreads } from "./campaign-thread";
 import { midnight, nextWindow } from "./sending-window";
 import { leadVariables, requiredFields, fieldValue } from "./spintax";
 
@@ -32,6 +33,7 @@ export function stepFields(step: Pick<SequenceStep, "subject" | "body" | "varian
 export async function* reviewRows(db: DB, campaign: Campaign, onlyIds?: string[]) {
   const { id, workspaceId, steps } = campaign;
   const requirements = steps.map(stepFields);
+  const threaded = steps.map((step, index) => index > 0 && needsThread(step));
   let after = "";
   for (;;) {
     const rows: Row[] = await db.$queryRaw`
@@ -55,10 +57,12 @@ export async function* reviewRows(db: DB, campaign: Campaign, onlyIds?: string[]
           AND EXISTS (SELECT 1 FROM "CampaignStep" s WHERE s."campaignId"=c.id AND s."order">l."currentStep")
           ORDER BY c.id LIMIT 1) AS conflict
         FROM batch b ORDER BY b.id`;
+    const replies = rows.filter((row) => threaded[row.currentStep]);
+    const parents = await previousThreads(db, id, replies);
     for (const row of rows) {
       after = row.id;
       let reason = "",
-        issue: "suppressed" | "held" | "overlap" | "missing" | null = null;
+        issue: "suppressed" | "held" | "overlap" | "missing" | "thread" | null = null;
       if (row.suppressed) {
         issue = "suppressed";
         reason = "Blocked, bounced or unsubscribed";
@@ -68,6 +72,14 @@ export async function* reviewRows(db: DB, campaign: Campaign, onlyIds?: string[]
       } else if (row.conflict !== null) {
         issue = "overlap";
         reason = "Active in " + row.conflict;
+      } else if (threaded[row.currentStep] && !parents.has(row.id)) {
+        issue = "thread";
+        reason =
+          "No confirmed message for step " +
+          row.currentStep +
+          ". Add a subject to step " +
+          (row.currentStep + 1) +
+          ".";
       } else {
         const values = leadVariables(row);
         for (let i = row.currentStep; i < steps.length; i++) {
@@ -95,7 +107,7 @@ export async function* reviewRows(db: DB, campaign: Campaign, onlyIds?: string[]
 export async function reviewCampaign(db: DB, campaign: Campaign, now = new Date()) {
   const required = new Set<string>();
   const followups: Record<string, number> = {};
-  const totals = { suppressed: 0, held: 0, overlap: 0, missing: 0 };
+  const totals = { suppressed: 0, held: 0, overlap: 0, missing: 0, thread: 0 };
   const examples: { email: string; reason: string }[] = [];
   const schedule = readSchedule(campaign.schedule);
   const invalid = !schedule ? "Choose a schedule." : scheduleError(schedule) || sequenceError(campaign.steps);
@@ -108,7 +120,10 @@ export async function reviewCampaign(db: DB, campaign: Campaign, now = new Date(
   for await (const row of reviewRows(db, campaign)) {
     if (row.issue) {
       totals[row.issue]++;
-      if (examples.length < 3 && (row.issue === "missing" || row.issue === "overlap"))
+      if (
+        examples.length < 3 &&
+        (row.issue === "missing" || row.issue === "overlap" || row.issue === "thread")
+      )
         examples.push({ email: row.email, reason: row.reason });
       continue;
     }

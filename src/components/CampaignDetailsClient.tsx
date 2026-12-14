@@ -239,11 +239,11 @@ export function CampaignDetailsClient({ campaign: c }: { campaign: Campaign }) {
                             </span>
                           )}
                         </div>
-                        <Email subject={v.subject} body={v.body} />
+                        <Email previousStep={index} subject={v.subject} body={v.body} />
                       </div>
                     ))
                   ) : (
-                    <Email subject={step.subject} body={step.body} />
+                    <Email previousStep={index} subject={step.subject} body={step.body} />
                   )}
                 </div>
               </li>
@@ -305,14 +305,24 @@ export function CampaignDetailsClient({ campaign: c }: { campaign: Campaign }) {
   );
 }
 
-function Email({ subject, body }: { subject: string | null; body: string }) {
+function Email({
+  previousStep,
+  subject,
+  body,
+}: {
+  previousStep: number;
+  subject: string | null;
+  body: string;
+}) {
   return (
     <details
       open
       className="group overflow-hidden rounded-xl border border-white/[.08] bg-black/[.13] text-sm"
     >
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 break-words p-4 font-medium">
-        <span className="min-w-0">{subject || "No subject"}</span>
+        <span className="min-w-0">
+          {subject?.trim() || (previousStep ? "Reply to step " + previousStep : "No subject")}
+        </span>
         <ChevronDown size={15} className="muted shrink-0 transition-transform group-open:rotate-180" />
       </summary>
       <p className="whitespace-pre-wrap break-words px-4 pb-4 leading-relaxed text-zinc-300">

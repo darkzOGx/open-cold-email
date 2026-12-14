@@ -8,8 +8,8 @@ import { sendEmailViaAccount } from "./email-engine";
 import { suppressionReason } from "./suppression";
 import { isInSendingWindow } from "./sending-window";
 
-type Reply = { leadId: string; body: string; subject?: string; inReplyTo?: string | null };
-type Automated = Reply & { incomingLogId: string; emailAccountId: string };
+type Reply = { leadId: string; body: string; incomingLogId: string; subject?: string };
+type Automated = Reply & { emailAccountId: string };
 
 export async function sendAutomatedReply(input: Automated) {
   if (demo || process.env.WORKERS_ENABLED !== "true") return;
@@ -38,7 +38,8 @@ async function deliver(input: Reply, automation?: Automated) {
       where: { leadId, type: { in: ["REPLIED", "AUTOMATED"] } },
       orderBy: [{ sentAt: "desc" }, { id: "desc" }],
     });
-    if (!incoming || incoming.type !== "REPLIED" || (await suppressionReason(tx, workspaceId, lead.email)))
+    if (!incoming || incoming.id !== input.incomingLogId) return "stale" as const;
+    if (incoming.type !== "REPLIED" || (await suppressionReason(tx, workspaceId, lead.email)))
       throw new Error("No eligible conversation.");
     const messages = await tx.emailLog.findMany({
       where: {
@@ -52,7 +53,6 @@ async function deliver(input: Reply, automation?: Automated) {
     if (automation) {
       if (
         incoming.campaignId !== lead.campaignId ||
-        incoming.id !== automation.incomingLogId ||
         incoming.emailAccountId !== automation.emailAccountId ||
         messages[0]?.id !== incoming.id ||
         lead.status !== "REPLIED" ||
@@ -92,6 +92,7 @@ async function deliver(input: Reply, automation?: Automated) {
         type: demo ? "MANUAL_SENT" : "PENDING",
         subject,
         bodySnippet: html,
+        threadId: incoming.threadId || incoming.messageId,
         messageId,
         sentAt: now,
       },
@@ -108,7 +109,15 @@ async function deliver(input: Reply, automation?: Automated) {
           [
             ...messages
               .reverse()
-              .filter((m) => m.type !== "FAILED")
+              .filter(
+                (m) =>
+                  m.id !== incoming.id &&
+                  m.emailAccountId === incoming.emailAccountId &&
+                  m.type !== "FAILED" &&
+                  m.type !== "PENDING" &&
+                  incoming.threadId &&
+                  (m.threadId === incoming.threadId || m.messageId === incoming.threadId),
+              )
               .map((m) => m.messageId),
             incoming.messageId,
           ].filter(Boolean),
@@ -116,6 +125,7 @@ async function deliver(input: Reply, automation?: Automated) {
       ].join(" "),
     };
   });
+  if (payload === "stale") return payload;
   if (!payload || demo) return;
   const { account, log, ...mail } = payload;
   try {

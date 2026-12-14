@@ -46,7 +46,7 @@ Use **Ctrl+K** or **⌘K** for workspace search. Press **?** for keyboard help.
 
 ## Self-host with Docker
 
-For a persistent installation, use a fresh checkout, Node.js 24 for the setup script, and Docker with a current Compose plugin. Stop the demo first if it occupies port 3000. If you already use either original project, read [the migration guide](docs/migration.md) before configuring a database.
+For a persistent installation, use a fresh checkout and Docker with a current Compose plugin. The setup script runs on Node.js 24. On Linux you can also [run setup entirely in Docker](docs/self-hosting.md#docker-only-setup-on-linux). Stop the demo first if it occupies port 3000. If you already use either original project, read [the migration guide](docs/migration.md) before configuring a database.
 
 ```sh
 git clone https://github.com/darkzOGx/open-cold-email.git
@@ -118,6 +118,8 @@ At launch, the server checks the remaining steps for every eligible contact. Mis
 
 </details>
 
+**Leave the subject blank on a follow-up to continue the previous thread.** The worker reuses the subject that recipient actually saw, including their A/B version, and sends the previous message ID in the reply headers. Enter a subject to start a separate thread. The first step always needs a subject. The recipient’s mail client controls how messages appear.
+
 Due follow-ups have priority and keep the original sender. A reply stops the sequence. Editing a running campaign pauses it for a fresh review. Step order and wait times are fixed after launch.
 
 ### Delivery plan and recipient previews
@@ -176,7 +178,7 @@ Import a CSV or paste rows into a draft. Unrecognized columns are ignored unless
 
 ### Unibox and AI replies
 
-Use one inbox for campaign conversations across connected mailboxes. Search messages, filter by sender or campaign, apply an outcome, set a reminder or resolve a thread. An automated notice stops follow-ups without counting as a human reply.
+Use one inbox for campaign conversations across connected mailboxes. Search messages, filter by sender or campaign, apply an outcome, set a reminder or resolve a thread. An automated notice stops follow-ups without counting as a human reply. If a new message arrives while you write, Unibox keeps your draft and asks you to review the latest reply before sending.
 
 ![Unibox in dark mode showing a conversation, outcomes, follow-up reminders and an editable suggested reply](docs/images/unibox.png)
 

@@ -78,8 +78,12 @@ export function ReplyComposer({
     setPending(true);
     setError("");
     try {
-      const subject = /^re:/i.test(thread.subject) ? thread.subject : "Re: " + thread.subject;
-      await sendReply(thread.id, reply, { subject });
+      const result = await sendReply(thread.id, reply, thread.incomingId);
+      if (!result.success) {
+        setError("This conversation changed. Review the latest message before sending your draft.");
+        router.refresh();
+        return;
+      }
       edit("");
       onSent();
     } catch {

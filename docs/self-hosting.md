@@ -16,6 +16,17 @@ Run **one long-lived app instance per workspace**. The same process serves Next.
 
 The default stack publishes only the web port on `127.0.0.1:3000`. The [development overlay](../docker-compose.dev.yml) exposes the two data services on loopback for host-side development. Do not mix the development overlay into a public deployment.
 
+### Docker-only setup on Linux
+
+If your Linux host has Docker and Compose but no local Node.js, run these commands from a fresh checkout. The first command uses a temporary Node container to generate `.env` as your own user. The same setup script refuses to replace existing credentials.
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/app" --workdir /app node:24-alpine node scripts/setup.mjs
+docker compose up -d --build --wait
+```
+
+Continue with [first login and delivery settings](../README.md#self-host-with-docker). Docker still builds and runs the full application locally.
+
 ### Check the installation
 
 ```sh
@@ -79,6 +90,7 @@ New connections start with outreach and warmup off. Select a mailbox row to conf
 - Matching starts from campaign mail sent by that account. A reply reference takes precedence. An address-only match must identify a single eligible contact. Unrelated personal mail and older history may be absent. Check ambiguous replies in the provider’s inbox.
 - A failed sync holds delivery on that mailbox until a successful sync. A failure associated with one mailbox leaves healthy mailboxes available. A new reply can arrive after the most recent poll.
 - Campaigns use the configured local weekdays and start-inclusive, end-exclusive times. Keep a window within one day. Wait days are elapsed 24-hour periods from the previous send, with a one-minute minimum. A closed window postpones delivery.
+- A follow-up with a blank subject looks up the exact preceding campaign step for the same contact and mailbox. It uses the stored subject and the [In-Reply-To and References headers](https://datatracker.ietf.org/doc/html/rfc5322#section-3.6.4). An explicit subject begins a new thread. If an imported contact lacks that history, review the delivery plan and enter a subject to start a new thread.
 - Postgres stores due dates. The worker checks for due contacts every five seconds, prioritizes follow-ups and rechecks the sender budget when claiming work. An SMTP rejection with a permanent bad-recipient code suppresses the address. Other uncertain failures stay held. Delivery reports received later may require manual review.
 - Daily usage counts attempts made through this installation. Messages sent from a phone, provider webmail or another app can also consume your provider quota. Leave room for them when setting limits.
 

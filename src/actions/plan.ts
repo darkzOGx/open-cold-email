@@ -1,5 +1,6 @@
 "use server";
 
+import { previousThreads, needsThread } from "@/lib/campaign-thread";
 import { prisma } from "@/lib/prisma";
 import { planCampaign, inspectPlan } from "@/lib/delivery-plan";
 import { reviewRows, stepFields } from "@/lib/campaign-review";
@@ -49,12 +50,14 @@ async function recipient(db: Prisma.TransactionClient, workspaceId: string, camp
   const lead = await db.lead.findUnique({
     where: { id, campaignId, campaign: { workspaceId }, status: { in: ["PENDING", "CONTACTED"] } },
     select: {
+      id: true,
       email: true,
       firstName: true,
       lastName: true,
       companyName: true,
       variables: true,
       currentStep: true,
+      assignedAccountId: true,
       updatedAt: true,
       campaign: { select: { status: true, updatedAt: true } },
     },
@@ -66,6 +69,10 @@ async function recipient(db: Prisma.TransactionClient, workspaceId: string, camp
     include: { variants: { orderBy: { name: "asc" } } },
   });
   if (!rows.length) return null;
+  const parent =
+    lead.currentStep > 0 && needsThread(rows[0])
+      ? (await previousThreads(db, campaignId, [lead])).get(id)
+      : undefined;
   const values = leadVariables(lead);
   const names = new Set<string>();
   const steps = rows.map((step) => {
@@ -82,6 +89,12 @@ async function recipient(db: Prisma.TransactionClient, workspaceId: string, camp
           name: version.name,
           weight: version.weight,
           subject: version.subject ?? "",
+          replySubject:
+            step.order > 1 && !version.subject?.trim()
+              ? step.order === lead.currentStep + 1
+                ? parent?.subject || "Previous message unavailable"
+                : "Reply to step " + (step.order - 1)
+              : null,
           body: messageText(version.body),
         };
       }),

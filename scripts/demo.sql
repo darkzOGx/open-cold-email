@@ -19,7 +19,7 @@ SELECT id||'-first',id,1,CASE id WHEN 'founders' THEN 'A quick question about {{
  '<p>Hi {{firstName}},</p><p>We’re hosting a small roundtable for product teams next Thursday. Would you like to join us?</p><p>Alex</p>'
 FROM "Campaign";
 INSERT INTO "CampaignStep" (id,"campaignId","order",subject,body,"waitDays")
-SELECT id||'-next',id,2,'Re: Studio roundtable','<p>Hi {{firstName}}, would you like a copy of the discussion guide?</p>',4 FROM "Campaign";
+SELECT id||'-next',id,2,'','<p>Hi {{firstName}}, would you like a copy of the discussion guide?</p>',4 FROM "Campaign";
 INSERT INTO "CampaignStepVariant" (id,"stepId",name,subject,body,weight)
 SELECT 'intro-'||v,id,v,CASE WHEN v='A' THEN subject ELSE 'Roundtable with {{companyName}}' END,body,50
 FROM "CampaignStep",unnest(ARRAY['A','B']) v WHERE id='founders-first';
@@ -54,22 +54,26 @@ INSERT INTO "BlockedEmail" (id,"workspaceId",email,reason)
 INSERT INTO "BlockedEmail" (id,"workspaceId",email,reason,"createdAt")
   SELECT 'bounce-'||id, 'studio', email, 'BOUNCED', "createdAt"
   FROM "Lead" WHERE status='BOUNCED';
-INSERT INTO "EmailLog" (id,"leadId","campaignId","emailAccountId",type,"sentAt",subject,"bodySnippet","variantId")
+INSERT INTO "EmailLog" (id,"leadId","campaignId","emailAccountId",type,"sentAt",subject,"bodySnippet","variantId","deliveryKey","messageId","threadId")
 SELECT s.id||kind,s.id,campaign,account,kind,ts+offset_mins*interval '1 minute',
- CASE WHEN kind='REPLIED' THEN 'Re: ' ELSE '' END || replace(step.subject,'{{companyName}}',company),
+ CASE WHEN kind='REPLIED' THEN 'Re: ' ELSE '' END || replace(CASE WHEN campaign='founders' AND i%2=1 THEN 'Roundtable with {{companyName}}' ELSE step.subject END,'{{companyName}}',company),
  CASE WHEN kind='REPLIED' THEN (ARRAY['Thanks for reaching out! Could you send over the agenda and the start time?',
  'This sounds interesting. Can I bring our head of design along?',
  'Thursday works for us. Please send me a calendar invite.',
  'I would love to see the discussion guide before we meet. Thanks, Alex!',
  'Could we join remotely? Our team is spread across three time zones.'])[1+i%5]
  WHEN kind='SENT' THEN 'Hi '||first||', we’re hosting a small roundtable for product teams next Thursday. Would you like to join us?' END,
- CASE WHEN campaign='founders' THEN CASE WHEN i%2=0 THEN 'intro-A' ELSE 'intro-B' END END
+ CASE WHEN campaign='founders' THEN CASE WHEN i%2=0 THEN 'intro-A' ELSE 'intro-B' END END,
+ CASE WHEN kind='SENT' THEN replace(json_build_array(campaign,s.id,1)::text,', ', ',') END,
+ CASE WHEN kind IN ('SENT','REPLIED') THEN '<'||s.id||'-'||kind||'@demo.example>' END,
+ '<'||s.id||'-SENT@demo.example>'
 FROM samples s JOIN "CampaignStep" step ON step.id=campaign||'-first',
  LATERAL (VALUES ('SENT',0,true),('OPENED',11,(opened OR replied) AND NOT bounced),('REPLIED',32,replied AND NOT bounced),('BOUNCED',5,bounced)) events(kind,offset_mins,enabled)
 WHERE enabled;
-INSERT INTO "EmailLog" (id,"leadId","campaignId","emailAccountId",type,"sentAt",subject,"bodySnippet")
-SELECT id||'followup', id,campaign,account,'SENT',ts+interval '4 days','Re: Studio roundtable','Can I share the discussion guide?'
-FROM samples WHERE d>=4 AND NOT bounced AND NOT replied AND i%5=0 AND (campaign<>'design' OR d>6) AND ts+interval '4 days'<now()-interval '2 hours';
+INSERT INTO "EmailLog" (id,"leadId","campaignId","emailAccountId",type,"sentAt",subject,"bodySnippet","deliveryKey","messageId","threadId")
+SELECT s.id||'followup', s.id,campaign,account,'SENT',ts+interval '4 days','Re: '||original.subject,'Can I share the discussion guide?',
+ replace(json_build_array(campaign,s.id,2)::text,', ',','), '<'||s.id||'-next@demo.example>',original."messageId"
+FROM samples s JOIN "EmailLog" original ON original.id=s.id||'SENT' WHERE d>=4 AND NOT bounced AND NOT replied AND i%5=0 AND (campaign<>'design' OR d>6) AND ts+interval '4 days'<now()-interval '2 hours';
 -- Stagger the latest events for the activity list and inbox.
 WITH recent AS (
  SELECT id,row_number() OVER (PARTITION BY type ORDER BY "sentAt" DESC,id) AS rn,type

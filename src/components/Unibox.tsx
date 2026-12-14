@@ -492,7 +492,7 @@ function Conversation({
     return () => {
       current = false;
     };
-  }, [thread.id, thread.sentAt, revision, reload]);
+  }, [thread.id, thread.incomingId, thread.sentAt, revision, reload]);
 
   useEffect(() => {
     const view = scroller.current;

@@ -109,7 +109,7 @@ function Personalization({
                 Variant {v.name} · {v.weight}%
               </div>
             )}
-            <h3 className="font-semibold">{copy.subject || "No subject"}</h3>
+            <h3 className="font-semibold">{v.replySubject || copy.subject || "No subject"}</h3>
             <div className="mt-3 whitespace-pre-wrap leading-relaxed">{copy.body || "No message"}</div>
           </article>
         );

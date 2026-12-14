@@ -75,17 +75,19 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          cache: npm
+      - run: npm ci --omit=dev --ignore-scripts
       - name: Install into empty volumes with delivery off
         run: |
-          node scripts/setup.mjs
+          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/app" --workdir /app node:24-alpine node scripts/setup.mjs
           docker compose up -d --build --wait --wait-timeout 180
           curl -fsS http://127.0.0.1:3000/api/health | grep -Fx ok
-          curl -fsS http://127.0.0.1:3000/login -o "$RUNNER_TEMP/login.html"
-          grep -q 'name="username"' "$RUNNER_TEMP/login.html"
+          node --env-file=.env scripts/check-install.mjs fresh
       - name: Start the worker against empty mailboxes
         run: |
           WORKERS_ENABLED=true docker compose up -d --wait --wait-timeout 180
           curl -fsS http://127.0.0.1:3000/api/health | grep -Fx ok
+          node --env-file=.env scripts/check-install.mjs restart
       - if: failure()
         run: docker compose logs --tail=40 app setup
       - if: always()
