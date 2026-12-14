@@ -58,7 +58,7 @@ test("automatic replies check eligibility through provider generation and local 
   ];
   const requests = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     assert.equal(String(url), "https://api.anthropic.com/v1/messages");
-    assert.equal(new Headers(init.headers).get("x-api-key"), "fixture-key");
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer fixture-key");
     const sent = JSON.parse(String(init.body));
     assert.equal(sent.model, process.env.ANTHROPIC_MODEL || "claude-haiku-5-5");
     assert.match(sent.system, /Fixture context/);

@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { PrismaClient } from "@prisma/client";
 import Redis from "ioredis";
 import { simpleParser } from "mailparser";
-import puppeteer from "puppeteer-core";
+import type { Browser } from "puppeteer-core";
 import { unsubscribeLink } from "../src/lib/opt-out";
 import { reserveMailbox } from "../src/lib/delivery";
 import { localMailbox } from "../tests/helpers/mailbox";
@@ -69,7 +69,7 @@ async function main() {
   const db = new PrismaClient({ datasourceUrl: url.href });
   const mail = await localMailbox();
   let child: ReturnType<typeof spawn> | undefined;
-  let browser: Awaited<ReturnType<typeof puppeteer.launch>> | undefined;
+  let browser: Browser | undefined;
   try {
     const run = (...args: string[]) => execFileSync(process.execPath, args, { env, stdio: "inherit" });
     run(require.resolve("prisma"), "migrate", "deploy");
@@ -114,6 +114,8 @@ async function main() {
       400,
     );
 
+    // Keep the ESM browser driver out of the CommonJS transform. Puppeteer serializes its callbacks into Chrome.
+    const { default: puppeteer } = await import("puppeteer-core");
     browser = await puppeteer.launch({
       ...(process.env.PUPPETEER_EXECUTABLE_PATH
         ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH }

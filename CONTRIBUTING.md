@@ -42,6 +42,8 @@ npm run test:compose
 
 Use `npm run format` to apply Prettier. The Compose check renders configurations in memory and needs the Compose CLI. The default test suite uses synthetic records, in-memory Postgres and local test doubles. No provider accounts are required.
 
+The app uses Nodemailer directly for SMTP. The NextAuth configuration uses credentials and Google only. Its optional email provider declares an older Nodemailer peer, so the npm override keeps a single transport version. Revisit that override if you change the sign-in providers.
+
 ### Test the full mail flow
 
 Use disposable PostgreSQL and Redis services on `127.0.0.1` and a local Chrome installation. Set the variables below in the test shell. See the [CI workflow](.github/workflows/ci.yml) for a working example.
